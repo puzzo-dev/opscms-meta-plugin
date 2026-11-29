@@ -139,6 +139,9 @@ export interface MetaAppSettings {
     appId?: string | null
     appSecret?: string | null
     webhookVerifyToken?: string | null
+    /** Threads' own app ID and secret (the Threads API use case's settings): Meta gives them apart from the app's, and Threads accepts no others. */
+    threadsAppId?: string | null
+    threadsAppSecret?: string | null
 }
 
 let appProvider: (() => MetaAppSettings | null | undefined) | null = null
@@ -168,6 +171,19 @@ export function getMetaAppCredentials(): { appId: string; appSecret: string } | 
     const { appId, appSecret } = metaAppSettings()
     if (!appId || !appSecret) return null
     return { appId, appSecret }
+}
+
+/** The Threads app of the platform's Meta app, or null when it has not been entered. The Meta app's ID and secret do not stand in for it. */
+export function getThreadsAppCredentials(): { appId: string; appSecret: string } | null {
+    let given: MetaAppSettings | null | undefined
+    try {
+        given = appProvider?.()
+    } catch {
+        given = null
+    }
+    const appId = text(given?.threadsAppId)
+    const appSecret = text(given?.threadsAppSecret)
+    return appId && appSecret ? { appId, appSecret } : null
 }
 
 /** The token Meta's webhook handshake is checked against (the one typed into the Meta app's webhook settings), or undefined when none is set. */

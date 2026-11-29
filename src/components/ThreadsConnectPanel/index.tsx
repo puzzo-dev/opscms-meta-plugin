@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { useDocumentInfo } from '@payloadcms/ui'
 import {
     FieldWrapper, LoadingState, ErrorState, SuccessState, ConnectButton, useOAuthRedirectMessage,
-    useMetaAppInfo, MetaAppInfoBadge, DetailList, readJson } from '../shared'
+    DetailList, readJson } from '../shared'
 
 interface DocSnapshot {
     threadsEnabled?: boolean
@@ -13,14 +13,13 @@ interface DocSnapshot {
 }
 
 /**
- * Custom Field component: "Connect Threads" — its own OAuth flow (separate
- * host/token shape from the Facebook/Instagram connection above, though it
- * reuses the same Meta App ID/Secret — see endpoints/threadsOAuth.ts).
+ * Custom Field component: "Connect Threads" — its own OAuth flow and its own app
+ * ID and secret, apart from the Facebook/Instagram connection above (see
+ * endpoints/threadsOAuth.ts, which says on this page what is missing).
  */
 export const ThreadsConnectPanelField: React.FC = () => {
     const { id } = useDocumentInfo()
     const redirectMsg = useOAuthRedirectMessage('threads_oauth_success', 'threads_oauth_error')
-    const appInfo = useMetaAppInfo()
 
     const [doc, setDoc] = useState<DocSnapshot | null>(null)
     const [loadingDoc, setLoadingDoc] = useState(false)
@@ -45,7 +44,6 @@ export const ThreadsConnectPanelField: React.FC = () => {
     if (!id) {
         return (
             <FieldWrapper path="threadsConnectPanel" label="Connect Threads">
-                <MetaAppInfoBadge appInfo={appInfo} />
                 <p>Save the document first, then Connect Threads will be available.</p>
             </FieldWrapper>
         )
@@ -55,7 +53,6 @@ export const ThreadsConnectPanelField: React.FC = () => {
 
     return (
         <FieldWrapper path="threadsConnectPanel" label="Connect Threads">
-            <MetaAppInfoBadge appInfo={appInfo} />
             {redirectMsg.error && <ErrorState message={redirectMsg.error} />}
 
             {loadingDoc ? (
@@ -67,7 +64,7 @@ export const ThreadsConnectPanelField: React.FC = () => {
                     <ConnectButton onClick={startConnect}>Reconnect / Switch Account</ConnectButton>
                 </>
             ) : (
-                <ConnectButton onClick={startConnect} disabled={!appInfo.configured}>
+                <ConnectButton onClick={startConnect}>
                     Connect Threads
                 </ConnectButton>
             )}

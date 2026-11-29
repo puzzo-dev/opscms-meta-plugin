@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1
+
+### Fixed
+
+- **Connect Threads ended on "Authorization Failed: No app ID was sent with the request".** Threads signs in with its own app ID and secret (Meta shows them for an app with the Threads API use case), and the plugin sent the
+  Meta app's. A host gives them as `threadsAppId` and `threadsAppSecret` of `metaPlugin({ app })`; without them the panel says what to enter. Sign-in now goes to `threads.com` and its Graph API to `graph.threads.com`, as
+  Meta documents them, and only `threads_basic` is asked for (nothing is published to Threads, and a permission the app has not added is refused).
+
 ## 0.8.0
 
 ### Added

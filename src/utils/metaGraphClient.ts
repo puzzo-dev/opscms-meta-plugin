@@ -70,7 +70,7 @@ async function callWithRetry(url: string, init: RequestInit): Promise<Response> 
 
 export const GRAPH_API_VERSION = 'v21.0'
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_API_VERSION}`
-const THREADS_BASE = 'https://graph.threads.net'
+const THREADS_BASE = 'https://graph.threads.com'
 
 export interface GraphResult<T> {
     ok: boolean

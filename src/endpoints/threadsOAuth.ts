@@ -1,22 +1,22 @@
 import type { Endpoint } from 'payload'
-import { encryptCredential, signOAuthState, verifyOAuthState, getMetaAppCredentials } from '../utils/metaCrypto'
+import { encryptCredential, signOAuthState, verifyOAuthState, getThreadsAppCredentials } from '../utils/metaCrypto'
 import { threadsGet, threadsPost } from '../utils/metaGraphClient'
 import { callerOwnsConfigSite, getUserWithRole, asCollectionSlug } from '../types'
 
 /**
  * Threads connect flow. Threads API is a genuinely separate product from the
- * main Facebook/Instagram Graph API — its own authorize host (threads.net,
- * not facebook.com), its own token host (graph.threads.net, not
- * graph.facebook.com), and its own token/profile shape — even though it's
- * configured as a product on the same Meta App (same App ID/Secret as the
- * Facebook/Instagram connection reuses).
+ * main Facebook/Instagram Graph API — its own authorize host (threads.com,
+ * not facebook.com), its own token host (graph.threads.com, not
+ * graph.facebook.com), its own token/profile shape, and its own app ID and
+ * secret: the "Threads app ID" Meta shows for an app with the Threads API use
+ * case, which is not the Meta app's ID.
  *
- * Same caveat as metaOAuth.ts: implemented per Meta's documented Threads API
- * contract, not live-tested against a real Threads App — verify with a
- * manual test connect before relying on this in production.
+ * Only `threads_basic` is asked for: nothing here publishes to Threads, and a
+ * permission the app has not added to its use case is refused.
  */
 
-const THREADS_SCOPES = 'threads_basic,threads_content_publish'
+const THREADS_SCOPES = 'threads_basic'
+const NOT_SET_UP = 'Threads is not set up on this platform: enter the Threads app ID and Threads app secret in Platform Settings → Meta app (Meta shows them for an app with the Threads API use case).'
 
 function isAdminOrAbove(req: { user?: unknown }): boolean {
     const role = getUserWithRole(req.user)?.role
@@ -62,9 +62,10 @@ export const threadsOAuthStartEndpoint: Endpoint = {
             return Response.json({ error: 'Forbidden' }, { status: 403 })
         }
 
-        const appCreds = getMetaAppCredentials()
+        const appCreds = getThreadsAppCredentials()
+        // The browser came here to be sent on to Threads, so what is missing is said on the page it came from.
         if (!appCreds) {
-            return Response.json({ error: 'Meta App not configured on this deployment — enter its App ID and secret in Platform Settings.' }, { status: 400 })
+            return Response.redirect(`${serverUrl()}/admin/collections/meta-config/${encodeURIComponent(configId)}?threads_oauth_error=${encodeURIComponent(NOT_SET_UP)}`, 302)
         }
 
         const state = signOAuthState(configId)
@@ -76,7 +77,7 @@ export const threadsOAuthStartEndpoint: Endpoint = {
             response_type: 'code',
         })
 
-        return Response.redirect(`https://threads.net/oauth/authorize?${params}`, 302)
+        return Response.redirect(`https://threads.com/oauth/authorize?${params}`, 302)
     },
 }
 
@@ -109,9 +110,9 @@ export const threadsOAuthCallbackEndpoint: Endpoint = {
             return Response.redirect(`${adminBase}?threads_oauth_error=${encodeURIComponent('Config not found')}`, 302)
         }
 
-        const appCreds = getMetaAppCredentials()
+        const appCreds = getThreadsAppCredentials()
         if (!appCreds) {
-            return Response.redirect(`${adminBase}/${configId}?threads_oauth_error=${encodeURIComponent('Meta App not configured on this deployment — enter its App ID and secret in Platform Settings.')}`, 302)
+            return Response.redirect(`${adminBase}/${configId}?threads_oauth_error=${encodeURIComponent(NOT_SET_UP)}`, 302)
         }
 
         // Step 1: code -> short-lived Threads user token
