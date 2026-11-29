@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0
+
+### Added
+
+- **The site's Pixel needs nothing added to the site, and every event reaches Meta twice with one ID.** With a Pixel switched on, a host that offers `addSiteTag` serves it with the site's analytics
+  integrations (`provider: 'meta'`), so the storefront loads it. `POST /api/meta-events?site=<slug>` takes the browser's copy of each event (PageView, ViewContent, AddToCart, InitiateCheckout, Purchase, Lead,
+  CompleteRegistration) and sends it to the Conversions API with the same event ID, the visitor's address and browser, and the `_fbp`/`_fbc` cookies. Meta counts each pair once. The endpoint is public, as a
+  Pixel is, and takes events only from the site's own address (`host.isSiteOrigin`), within a per-visitor limit (`host.rateLimit`), with the query of the page address left off. Without those host options it
+  takes nothing.
+- `sendConversionEvent` takes `userData.fbp` and `userData.fbc`.
+
 ## 0.7.1
 
 ### Fixed

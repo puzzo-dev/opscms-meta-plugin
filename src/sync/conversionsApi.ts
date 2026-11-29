@@ -6,6 +6,9 @@ export interface ConversionEventUserData {
     phoneHash?: string
     clientIpAddress?: string
     clientUserAgent?: string
+    /** The Pixel's browser cookie (`_fbp`) and the ad click it came from (`_fbc`): Meta takes both as they are. */
+    fbp?: string
+    fbc?: string
 }
 
 export interface ConversionEventInput {
@@ -13,7 +16,7 @@ export interface ConversionEventInput {
     eventName: string
     /** Unix seconds. Defaults to now if omitted. */
     eventTime?: number
-    /** Dedup key — set the same value on a client Pixel event and this CAPI event to avoid double-counting. Optional: this plugin fires CAPI-only by design (no client fbq() calls), so most callers can omit it. */
+    /** Dedup key — set the same value on a client Pixel event and this CAPI event to avoid double-counting. The site's Pixel events carry it; a server-only event (a workflow step) can leave it out. */
     eventId?: string
     eventSourceUrl?: string
     userData?: ConversionEventUserData
@@ -62,6 +65,8 @@ export async function sendConversionEvent(
     if (input.userData?.phoneHash) userData.ph = [input.userData.phoneHash]
     if (input.userData?.clientIpAddress) userData.client_ip_address = input.userData.clientIpAddress
     if (input.userData?.clientUserAgent) userData.client_user_agent = input.userData.clientUserAgent
+    if (input.userData?.fbp) userData.fbp = input.userData.fbp
+    if (input.userData?.fbc) userData.fbc = input.userData.fbc
     if (Object.keys(userData).length > 0) event.user_data = userData
 
     try {

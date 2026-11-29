@@ -1,5 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 
+import type { SitePixelTag, TagSite } from './pixel'
+
 /**
  * What the plugin asks of the host CMS, beyond Payload itself.
  *
@@ -29,11 +31,18 @@ export interface MetaHost {
      */
     ensureEventHandler(payload: Payload, eventName: string, site: { id: string | number; organizationId: string | number }): Promise<void>
     /**
-     * Throttling for the sign-in endpoints, from the host's own limiter. Without it they are not throttled by the plugin (a
-     * sign-in needs a code Facebook has just issued, so there is little to guess).
+     * Throttling for the sign-in and Pixel event endpoints, from the host's own limiter. Without it sign-in is not throttled by the plugin (a
+     * sign-in needs a code Facebook has just issued, so there is little to guess), and Pixel events are not taken at all.
      */
     rateLimit?: {
         check(key: string, maxRequests: number, windowMs: number): Promise<{ allowed: boolean }>
         clientIp(req: PayloadRequest): string
     }
+    /**
+     * Offer a tag for a site's pages. The host serves it with the site's analytics integrations, so the storefront loads the Pixel without
+     * anyone adding it to the site. Without it no Pixel is added to any site.
+     */
+    addSiteTag?(key: string, tag: (payload: Payload, site: TagSite) => Promise<SitePixelTag | null>): void
+    /** Whether an address (an Origin) is one of a served site's own. Without it no Pixel events are taken from visitors' browsers. */
+    isSiteOrigin?(payload: Payload, siteSlug: string, origin: string): Promise<boolean>
 }

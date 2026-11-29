@@ -410,7 +410,7 @@ export const MetaConfig: CollectionConfig = {
                 // ── Tab 2: Pixel & Conversions API ───────────────────
                 {
                     label: '📊 Pixel & Conversions API',
-                    description: 'Client-side Pixel events plus a matching server-side Conversions API event (deduplicated by event_id) for accurate tracking despite iOS ad-tracking loss.',
+                    description: 'With a Pixel switched on, this site loads it for visitors who allow marketing cookies. Page views, enquiries and purchases go to Meta from the visitor\'s browser and from this server with the same event ID, so each counts once. Nothing needs adding to the site: remove this Pixel from any tag manager the site uses, or its events are counted twice.',
                     fields: [
                         {
                             name: 'pixelEnabled',

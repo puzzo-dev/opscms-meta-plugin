@@ -1,0 +1,36 @@
+/**
+ * Types of the site's Pixel: what the storefront is told to load, and what a visitor's browser reports to this server.
+ */
+
+/** A tag the host serves with the site's analytics integrations; the storefront loads it for visitors who allow marketing cookies. */
+export interface SitePixelTag {
+    id: string
+    label: string
+    provider: 'meta'
+    /** The Pixel ID (public: it is in every page that loads the Pixel). */
+    trackingId: string
+    /** Where the page sends the server copy of each event. Absent when the CMS does not know its own address. */
+    serverUrl?: string
+    isActive: true
+}
+
+/** The site a tag is asked for. */
+export interface TagSite {
+    id: string | number
+    slug: string
+}
+
+/** One event as a page reported it, after checking. */
+export interface PixelEvent {
+    eventName: string
+    /** The same ID the page gave its Pixel, by which Meta counts the pair once. */
+    eventId: string
+    /** The page's address without its query or fragment, which can carry what a visitor typed. */
+    url: string
+    /** The Pixel's own browser cookie. */
+    fbp?: string
+    /** The ad click the visitor came from. */
+    fbc?: string
+    value?: number
+    currency?: string
+}

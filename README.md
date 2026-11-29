@@ -45,7 +45,7 @@ It provides:
 
 Before this plugin existed, "Meta integration" on this platform meant a hand-typed Pixel ID in a CMS global and a client-side `fbq()` call scattered per-site — no server-side tracking, no Commerce Catalog, no real connection health check, and it existed on exactly one site.
 
-This plugin is the deliberate fix for that: **one place, per site, to connect to Meta**, and **Meta event tracking happens server-side only** — no client-side `fbq()` custom events anywhere in any frontend. This isn't a stylistic preference; it's a direct response to iOS 14.5+ ad-tracking loss and ad-blockers, both of which silently drop client-side Pixel events. Server-side Conversions API events don't have that problem.
+This plugin is the deliberate fix for that: **one place, per site, to connect to Meta**, with **each event sent from the browser and from the server** under one event ID. iOS 14.5+ ad-tracking loss and ad-blockers silently drop browser Pixel events; the server's copy (Conversions API) still arrives, and Meta counts the pair once.
 
 **Why this matters for the business**: every Lead, Purchase, and AddToCart that reaches Meta's ad systems reliably is a signal Meta's algorithm uses to find more people like that customer. Client-only tracking under-reports these events — often by 20–30% depending on ad-blocker prevalence and iOS share — which directly degrades ad targeting and inflates cost-per-acquisition. Fixing the *reliability* of the signal is usually a bigger lever than fixing the ad creative.
 
@@ -207,7 +207,19 @@ if (creds?.pixelId) {
 }
 ```
 
-There is deliberately **no client-side event to deduplicate against** — this plugin doesn't fire `fbq()` calls, so the `eventId`/dedup dance Meta's docs describe for hybrid Pixel+CAPI setups doesn't apply here. If a site later adds its own client Pixel events independently, `eventId` is available on `ConversionEventInput` to dedupe against those.
+A server-only event like this one has no browser copy. If the same thing is also reported by the site's Pixel (a Purchase, a Lead), give both the same `eventId`, or leave this step out: otherwise it counts twice.
+
+### The site's Pixel
+
+A host makes the Pixel appear on a site with two options of `metaPlugin({ host })`, and takes the server copies with two more:
+
+| Host option | What it is for |
+|---|---|
+| `addSiteTag(key, tag)` | The plugin offers `{ provider: 'meta', trackingId, serverUrl }` for a site with an active connection and a Pixel switched on. The host serves it with the site's analytics integrations. |
+| `isSiteOrigin(payload, siteSlug, origin)` | Whether an `Origin` is one of the site's own addresses. |
+| `rateLimit` | The per-visitor limit and the visitor's address. |
+
+`serverUrl` is `<PAYLOAD_PUBLIC_SERVER_URL>/api/meta-events?site=<slug>`. The storefront loads the Pixel (after the visitor allows marketing cookies), fires each event with an `eventID`, and posts the same event to `serverUrl` as a plain-text JSON body (`eventName`, `eventId`, `url`, and optionally `fbp`, `fbc`, `value`, `currency`).
 
 `ConversionEventInput.userData` accepts pre-hashed `emailHash`/`phoneHash` (SHA-256, caller hashes before calling — never pass raw PII here) for better event match quality. The workflow step below does this hashing for you from plain `email`/`phone` step fields.
 

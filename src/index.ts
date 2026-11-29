@@ -30,6 +30,8 @@ import { syncCatalogDoc } from './sync/catalogSync'
 import { metaWhatsAppChannel } from './channels/whatsapp'
 import { createMetaWebhookEndpoints } from './endpoints/metaWebhook'
 import { createMetaLoginEndpoints } from './endpoints/metaLogin'
+import { createMetaPixelEventsEndpoint } from './endpoints/metaPixelEvents'
+import { metaPixelTag } from './sync/pixelTag'
 import { attachFacebookLogin } from './fields/facebookIdField'
 import { MetaApprovals } from './collections/MetaApprovals'
 import { createTemplateStatusJob } from './jobs/templateStatus'
@@ -81,6 +83,10 @@ export interface MetaPluginOptions {
  *    Pixel — plus a separate Threads connect flow. Manual credential entry
  *    stays fully available side by side; OAuth just populates the same
  *    fields.
+ *  - The site's Pixel, with nothing to add to the site: a host with `addSiteTag`
+ *    serves it with the site's analytics integrations, and `POST /api/meta-events`
+ *    takes the server copy of each browser event (same event ID) for the
+ *    Conversions API.
  *  - Server-side Conversions API dispatch (`sendConversionEvent`), wired into
  *    the CMS workflow engine as a `meta-conversion-event` action (requires
  *    `registry`) so any Workflow can fire a "Trigger Meta Conversion Event"
@@ -98,6 +104,8 @@ export function metaPlugin(options: MetaPluginOptions = {}): Plugin {
     if (options.registry) {
         options.registry.register('meta-conversion-event', metaConversionEventHandler)
     }
+    // A site with a Pixel switched on is served it with its analytics integrations; the storefront does the rest.
+    options.host?.addSiteTag?.('meta-pixel', metaPixelTag)
 
     return (config) => {
         // Sites that connected a WhatsApp number on their Facebook login send the host's notifications from it.
@@ -211,6 +219,7 @@ export function metaPlugin(options: MetaPluginOptions = {}): Plugin {
                 threadsOAuthCallbackEndpoint,
                 ...createMetaWebhookEndpoints(options.host),
                 ...createMetaLoginEndpoints(options.host),
+                createMetaPixelEventsEndpoint(options.host),
             ],
         }
     }
