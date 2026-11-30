@@ -64,6 +64,28 @@ export type ReadResult =
     | { ok: true; status: ApprovalStatus; category: string | null; reason: string | null }
     | { ok: false; error: string }
 
+/** Meta's reason for a rejection; it says `NONE` when there is none. */
+const rejection = (reason: string | undefined): string | null => (reason && reason !== 'NONE' ? reason : null)
+
+/**
+ * The template of this name and language that the business account already holds, as a submission would have reported it. Null when it holds none, or Meta cannot be asked.
+ * The platform names a template after its wording, so one of the same name is the same message.
+ */
+export async function findTemplate(token: string, wabaId: string, name: string, language: string = TEMPLATE_LANGUAGE): Promise<SubmitResult | null> {
+    try {
+        const result = await graphGet<{ data?: Array<{ id?: string; name?: string; language?: string; status?: string; category?: string; rejected_reason?: string }> }>(
+            `/${encodeURIComponent(wabaId)}/message_templates`,
+            { name, fields: 'id,name,language,status,category,rejected_reason', access_token: token },
+        )
+        // Meta's name filter also matches longer names: only the very one counts.
+        const held = result.ok ? result.data?.data?.find((template) => template.name === name && template.language === language) : undefined
+        if (!held?.id) return null
+        return { ok: true, id: String(held.id), status: statusFromMeta(held.status), category: held.category ?? null, reason: rejection(held.rejected_reason) }
+    } catch {
+        return null
+    }
+}
+
 /** Where a submitted template stands now. */
 export async function readTemplate(token: string, templateId: string): Promise<ReadResult> {
     const result = await graphGet<{ status?: string; category?: string; rejected_reason?: string }>(`/${encodeURIComponent(templateId)}`, {
@@ -71,6 +93,5 @@ export async function readTemplate(token: string, templateId: string): Promise<R
         access_token: token,
     })
     if (!result.ok) return { ok: false, error: result.error ?? 'Meta could not be asked about the template.' }
-    const reason = result.data?.rejected_reason && result.data.rejected_reason !== 'NONE' ? result.data.rejected_reason : null
-    return { ok: true, status: statusFromMeta(result.data?.status), category: result.data?.category ?? null, reason }
+    return { ok: true, status: statusFromMeta(result.data?.status), category: result.data?.category ?? null, reason: rejection(result.data?.rejected_reason) }
 }

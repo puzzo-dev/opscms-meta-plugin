@@ -37,6 +37,7 @@ export interface ApprovalRecord {
     parameters: ApprovalParameter[] | null
     wabaId: string | null
     alertedStatus: string | null
+    updatedAt: string
 }
 
 /** What a template change needs the site's owner to know. */

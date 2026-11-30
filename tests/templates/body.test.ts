@@ -16,10 +16,17 @@ describe('toMetaBody', () => {
         assert.ok(result.body.parameters.every((p) => p.example.length > 0))
     })
 
-    it('uses one name for a variable that appears twice', () => {
+    it('gives a variable written twice two names, both filled from the same value: Meta refuses a name that appears twice', () => {
         const result = toMetaBody('Hi {{name}}, thank you for choosing us, {{name}}, we will be in touch very soon.')
         assert.equal(result.ok, true)
-        if (result.ok) assert.equal(result.body.parameters.length, 1)
+        if (!result.ok) return
+        assert.equal(result.body.text, 'Hi {{name}}, thank you for choosing us, {{name_2}}, we will be in touch very soon.')
+        assert.deepEqual(result.body.parameters.map((p) => [p.name, p.path]), [['name', 'name'], ['name_2', 'name']])
+        assert.deepEqual(result.body.parameters.map((p) => valueAtPath({ name: 'Ada' }, p.path)), ['Ada', 'Ada'])
+    })
+
+    it('counts a value written twice once when it weighs the words against the variables', () => {
+        assert.equal(toMetaBody('Order {{ref}} is ready, quote {{ref}} please.').ok, true)
     })
 
     it('gives a name that starts with a letter, and keeps names apart', () => {

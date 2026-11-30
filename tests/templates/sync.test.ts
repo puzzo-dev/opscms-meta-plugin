@@ -46,13 +46,13 @@ function fakePayload(initial: Record<string, Doc[]>) {
             if (collection === 'meta-approvals' && rows.some((r) => r.site === data.site && r.templateKey === data.templateKey && r.contentHash === data.contentHash)) {
                 throw new Error('duplicate key value violates unique constraint')
             }
-            const doc = { id: nextId++, createdAt: new Date().toISOString(), ...data }
+            const doc = { id: nextId++, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ...data }
             rows.push(doc)
             return doc
         },
         update: async ({ collection, id, data }: any) => {
             const doc = db[collection].find((d) => d.id === id)!
-            Object.assign(doc, data)
+            Object.assign(doc, { updatedAt: new Date().toISOString() }, data)
             return doc
         },
     } as unknown as Payload
@@ -190,6 +190,59 @@ describe('submitting a template', () => {
         assert.equal(db['meta-approvals'][0].status, 'rejected')
         assert.equal(events.length, 1)
         assert.equal(events[0].data.status, 'rejected')
+    })
+
+    it('keeps a message Meta never answered for waiting, says nothing to the owner, and sends it again once that send is over', async () => {
+        graphReply = () => { throw new Error('fetch failed') }
+        const { ctx, db, events } = setup()
+        await syncSiteTemplates(ctx, 7, ['enquiry_received'])
+        const [record] = db['meta-approvals']
+        assert.equal(record.status, 'pending')
+        assert.equal(record.metaTemplateId, undefined)
+        assert.match(record.rejectionReason, /could not be reached/)
+        assert.equal(events.length, 0)
+
+        graphReply = () => ({ status: 200, json: { id: '9004', status: 'PENDING', category: 'UTILITY' } })
+        graphCalls = []
+        // Inside the time a send can take it may be on its way this very moment: it is not sent a second time.
+        assert.equal((await checkPendingTemplates(ctx)).retried, 0)
+        assert.equal(graphCalls.length, 0)
+
+        record.updatedAt = new Date(Date.now() - 10 * 60_000).toISOString()
+        assert.equal((await checkPendingTemplates(ctx)).retried, 1)
+        assert.equal(record.metaTemplateId, '9004')
+        assert.equal(record.status, 'pending')
+        assert.equal(record.rejectionReason, null)
+        assert.equal(events.length, 0)
+    })
+
+    it('takes up the template Meta already holds when sending it is refused, as after an answer that was lost', async () => {
+        const { ctx, db, events } = setup()
+        graphReply = (call) => {
+            if (call.method === 'POST') return { status: 400, json: { error: { message: 'Content in this language already exists' } } }
+            const name = db['meta-approvals'][0].metaName
+            return { status: 200, json: { data: [
+                { id: '77', name: `${name}_longer`, language: 'en_US', status: 'APPROVED' },
+                { id: '78', name, language: 'en_US', status: 'APPROVED', category: 'UTILITY', rejected_reason: 'NONE' },
+            ] } }
+        }
+        await syncSiteTemplates(ctx, 7, ['enquiry_received'])
+        const [record] = db['meta-approvals']
+        assert.equal(record.status, 'approved')
+        assert.equal(record.metaTemplateId, '78')
+        assert.equal(record.rejectionReason, null)
+        assert.equal(events.length, 0)
+        assert.match(graphCalls[1].url, /\/2241717123267645\/message_templates\?name=opscms_7_enquiry_received_/)
+    })
+
+    it('does not ask again what Meta holds each time it retries a refused message', async () => {
+        graphReply = () => ({ status: 400, json: { error: { message: 'This WABA is not allowed to create or update templates.' } } })
+        const { ctx, db } = setup()
+        await syncSiteTemplates(ctx, 7, ['enquiry_received'])
+        graphCalls = []
+        await checkPendingTemplates(ctx)
+        assert.deepEqual(graphCalls.map((call) => call.method), ['POST'])
+        assert.equal(db['meta-approvals'][0].status, 'failed')
     })
 
     it('tells the owner when the template could not be submitted, and tries again later', async () => {

@@ -41,15 +41,14 @@ export function toMetaBody(message: string): BodyConversion {
     if (!normalised) return { ok: false, problems: ['The message is empty.'] }
 
     const taken = new Set<string>()
-    const byPath = new Map<string, ApprovalParameter>()
+    const parameters: ApprovalParameter[] = []
+    // Meta wants every named placeholder of a message to be unique: a value written twice is two placeholders, filled from the same path.
     const text = normalised.replace(PLACEHOLDER, (_whole, path: string) => {
-        let parameter = byPath.get(path)
-        if (!parameter) {
-            parameter = { name: nameFor(path, taken), path, example: sampleFor(path) }
-            byPath.set(path, parameter)
-        }
+        const parameter = { name: nameFor(path, taken), path, example: sampleFor(path) }
+        parameters.push(parameter)
         return `{{${parameter.name}}}`
     })
+    const values = new Set(parameters.map((parameter) => parameter.path)).size
 
     const problems: string[] = []
     if (text.length > MAX_BODY) problems.push(`The message is longer than ${MAX_BODY} characters.`)
@@ -57,12 +56,12 @@ export function toMetaBody(message: string): BodyConversion {
     if (/\{\{[^}]+\}\}\s*$/.test(text)) problems.push('The message cannot end with a variable. Put some words after it.')
     if (/\}\}[\s.,;:!?\-–—()]*\{\{/.test(text)) problems.push('Two variables cannot sit next to each other. Put words between them.')
     const withoutVariables = text.replace(/\{\{[^}]+\}\}/g, '').replace(/\s+/g, '')
-    if (byPath.size > 0 && withoutVariables.length === 0) problems.push('The message cannot be only variables.')
+    if (values > 0 && withoutVariables.length === 0) problems.push('The message cannot be only variables.')
     const words = text.replace(/\{\{[^}]+\}\}/g, ' ').split(/\s+/).filter(Boolean).length
-    if (byPath.size > 0 && words < byPath.size * 3) problems.push('The message has too many variables for its length. Meta wants about three words for every variable.')
+    if (values > 0 && words < values * 3) problems.push('The message has too many variables for its length. Meta wants about three words for every variable.')
     if ((text.match(EMOJI) ?? []).length > MAX_EMOJI) problems.push(`The message has more than ${MAX_EMOJI} emoji.`)
 
-    return problems.length ? { ok: false, problems } : { ok: true, body: { text, parameters: [...byPath.values()] } }
+    return problems.length ? { ok: false, problems } : { ok: true, body: { text, parameters } }
 }
 
 /** A short fingerprint of the message, so a changed message is a new template for Meta and an unchanged one is not resubmitted. */

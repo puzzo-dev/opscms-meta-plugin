@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.3
+
+### Fixed
+
+- **A WhatsApp message stayed "waiting for Meta" for ever when the send to Meta got no answer** (the network, a time-out, a process ended half way). Such a message is sent again by the scheduled check, a few minutes after the try, and the owner is not told about it. When Meta refuses a first send because it already holds the template (the earlier answer was lost), that template is taken up.
+- **Meta refused every message that used the same value twice** ("component of type BODY is missing expected field(s)"): the same name was used for both places, and Meta wants each name once. Each place has its own name now, filled from the same value.
+
 ## 0.8.2
 
 ### Fixed

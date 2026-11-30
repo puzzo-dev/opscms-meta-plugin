@@ -5,7 +5,7 @@ import type { MetaHost } from '../types/host'
 import type { ApprovalRecord, ApprovalStatus } from '../types/approvals'
 import { tokenForCatalog } from '../sync/catalogSync'
 import { contentHash, metaTemplateName, toMetaBody } from './body'
-import { readTemplate, submitTemplate, TEMPLATE_LANGUAGE } from './graph'
+import { findTemplate, readTemplate, submitTemplate, TEMPLATE_LANGUAGE, type SubmitResult } from './graph'
 
 /**
  * Getting a notification's WhatsApp message approved by Meta.
@@ -20,6 +20,9 @@ import { readTemplate, submitTemplate, TEMPLATE_LANGUAGE } from './graph'
  */
 
 export const NEEDS_ATTENTION_EVENT = 'meta.template.needs_attention'
+
+/** Longer than one send to Meta can take with its retries and time-outs (utils/metaGraphClient.ts). */
+const SEND_TIME_MS = 3 * 60 * 1000
 
 /** The statuses that mean the message is not going out until the owner or Meta does something. */
 const PROBLEM_STATUSES: ReadonlySet<ApprovalStatus> = new Set(['rejected', 'paused', 'disabled', 'invalid', 'failed'])
@@ -138,13 +141,25 @@ async function alertOnce(ctx: SyncContext, connection: SiteConnection, record: A
     }
 }
 
-/** Submit a record's wording to Meta and record the outcome. Used for a new record and for retrying one that failed. */
+/**
+ * Submit a record's wording to Meta and record the outcome. Used for a new record and for retrying one that failed or was never answered.
+ *
+ * No answer from Meta (the network, a time-out) is nothing for the owner to fix: the record keeps its status without Meta's id, and the scheduled check sends it again.
+ */
 async function submitRecord(ctx: SyncContext, connection: SiteConnection, record: ApprovalRecord): Promise<ApprovalRecord> {
     const { payload } = ctx
     const converted = toMetaBody(record.body)
     // The record keeps the original wording; the converted text and its parameters are what Meta sees.
     if (!converted.ok) return updateRecord(payload, record, { status: 'invalid', rejectionReason: converted.problems.join(' ') })
-    const result = await submitTemplate(connection.token, connection.wabaId, { name: record.metaName, body: converted.body, language: record.language })
+    let result: SubmitResult
+    try {
+        result = await submitTemplate(connection.token, connection.wabaId, { name: record.metaName, body: converted.body, language: record.language })
+    } catch (err) {
+        payload.logger.warn(`[meta:templates] ${connection.siteSlug}: no answer from Meta for "${record.templateKey}", it will be sent again: ${err instanceof Error ? err.message : err}`)
+        return updateRecord(payload, record, { rejectionReason: 'Meta could not be reached. It will be sent again shortly.', parameters: converted.body.parameters as never })
+    }
+    // A first send (or one that got no answer) that Meta refuses may be refused because it has the template: the answer to an earlier try was lost.
+    if (!result.ok && record.status === 'pending') result = (await findTemplate(connection.token, connection.wabaId, record.metaName, record.language)) ?? result
     if (!result.ok) return updateRecord(payload, record, { status: 'failed', rejectionReason: result.error, parameters: converted.body.parameters as never })
     return updateRecord(payload, record, {
         status: result.status,
@@ -289,12 +304,13 @@ export async function checkPendingTemplates(ctx: SyncContext, limit = 50): Promi
         try {
             const connection = await connectionForSite(payload, siteId)
             if (!connection) continue
-            if (record.status === 'failed') {
+            if (record.status === 'failed' || !record.metaTemplateId) {
+                // A record without Meta's id may be being sent at this moment: only one left alone for longer than a send can take is sent again.
+                if (record.status !== 'failed' && Date.now() - Date.parse(record.updatedAt) < SEND_TIME_MS) continue
                 result.retried += 1
                 await alertOnce(ctx, connection, await submitRecord(ctx, connection, record))
                 continue
             }
-            if (!record.metaTemplateId) continue
             result.checked += 1
             const read = await readTemplate(connection.token, record.metaTemplateId)
             if (!read.ok) {
