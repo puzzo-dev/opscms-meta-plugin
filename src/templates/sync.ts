@@ -92,7 +92,7 @@ export async function connectionForSite(payload: Payload, siteId: string | numbe
 async function messageForKey(payload: Payload, siteId: string | number, key: string): Promise<string | null> {
     const found = await payload.find({
         collection: asCollectionSlug('notification-templates'),
-        where: { and: [{ key: { equals: key } }, { or: [{ site: { equals: siteId } }, { is_global: { equals: true } }] }] } as never,
+        where: { and: [{ key: { equals: key } }, { enabled: { not_equals: false } }, { or: [{ site: { equals: siteId } }, { is_global: { equals: true } }] }] } as never,
         limit: 10,
         depth: 0,
         overrideAccess: true,
