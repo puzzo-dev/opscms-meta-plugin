@@ -24,6 +24,8 @@ function matches(doc: Doc, where: any): boolean {
         const raw = doc[field]
         const value = raw && typeof raw === 'object' && 'id' in raw ? raw.id : raw
         if ('equals' in cond) return value === cond.equals
+        // As the database answers it: a value that was never set is not equal either.
+        if ('not_equals' in cond) return value !== cond.not_equals
         if ('in' in cond) return cond.in.includes(value)
         return true
     })
@@ -149,6 +151,21 @@ describe('submitting a template', () => {
         ] })
         await syncSiteTemplates(ctx, 7, ['enquiry_received'])
         assert.match(graphCalls[0].body.components[0].text, /^Hi \{\{doc_values_first_name\}\}/)
+    })
+
+    it('does not submit a template that is switched off, and uses the global one of that key when there is one', async () => {
+        const off = setup({ 'notification-templates': [template('enquiry_received', GOOD, { enabled: false })] })
+        await syncSiteTemplates(off.ctx, 7, ['enquiry_received'])
+        assert.equal(graphCalls.length, 0)
+        assert.equal(off.db['meta-approvals'].length, 0)
+
+        const fallback = setup({ 'notification-templates': [
+            template('enquiry_received', GOOD, { id: 2, enabled: false }),
+            template('enquiry_received', 'Global wording {{x}} is here for everybody to read now.', { id: 1, site: undefined, is_global: true, enabled: true }),
+        ] })
+        await syncSiteTemplates(fallback.ctx, 7, ['enquiry_received'])
+        assert.equal(graphCalls.length, 1)
+        assert.match(graphCalls[0].body.components[0].text, /^Global wording/)
     })
 
     it('tells the owner, once, when the wording is something Meta would refuse, without bothering Meta', async () => {

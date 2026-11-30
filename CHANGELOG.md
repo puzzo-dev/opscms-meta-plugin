@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2
+
+### Fixed
+
+- **A WhatsApp message that was switched off was still sent to Meta for approval.** Only a template that is not switched off is submitted now (one that never had the switch set counts as on, as it does when a message is sent).
+
 ## 0.8.1
 
 ### Fixed
