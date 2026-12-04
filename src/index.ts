@@ -39,6 +39,8 @@ import { attachTemplateHooks } from './templates/hooks'
 import type { MetaHost } from './types/host'
 import { registerNotificationChannel } from './channels/registry'
 import { setMetaAppProvider, type MetaAppSettings } from './utils/metaCrypto'
+import { createMetaFbeStartEndpoint, metaFbeManageEndpoint, metaFbeUninstallEndpoint } from './endpoints/metaBusinessExtension'
+import type { BusinessExtensionOptions } from './fbe/setup'
 
 /** Minimal interface for the CMS action registry — same shape opscms-erpnext-plugin uses. */
 export interface ActionRegistryRef {
@@ -65,6 +67,11 @@ export interface MetaPluginOptions {
      * is still read from the environment.)
      */
     app?: () => MetaAppSettings | null | undefined
+    /**
+     * The business details Meta Business Extension ("Set up with Meta") requires. Defaults: `Africa/Lagos` and `NGN`. The
+     * timezone is a name from Meta's list; the currency a three-letter code.
+     */
+    businessExtension?: BusinessExtensionOptions
 }
 
 /**
@@ -208,6 +215,9 @@ export function metaPlugin(options: MetaPluginOptions = {}): Plugin {
                 metaOAuthListPixelsEndpoint,
                 metaOAuthSelectPixelEndpoint,
                 metaOAuthCreatePixelEndpoint,
+                createMetaFbeStartEndpoint(options.businessExtension),
+                metaFbeManageEndpoint,
+                metaFbeUninstallEndpoint,
                 metaOAuthMeEndpoint,
                 metaCatalogListEndpoint,
                 metaCatalogSelectEndpoint,
@@ -279,3 +289,4 @@ export type { FacebookLoginFailure, FacebookProfile } from './types/login'
 export { subscribeWabaToApp, unsubscribeWabaFromApp } from './utils/wabaSubscription'
 
 export type { MetaAppSettings } from './utils/metaCrypto'
+export type { BusinessExtensionOptions } from './fbe/setup'

@@ -47,7 +47,9 @@ export async function sendConversionEvent(
     if (!creds.pixelId) {
         return { ok: false, error: 'Meta Pixel not enabled/configured for this site' }
     }
-    if (!creds.accessToken) {
+    // The Business Extension's server token is the one Meta issues for this; the Page token is the fallback.
+    const accessToken = creds.conversionsToken || creds.accessToken
+    if (!accessToken) {
         return { ok: false, error: 'Meta access token not configured for this site' }
     }
 
@@ -77,7 +79,7 @@ export async function sendConversionEvent(
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     data: [event],
-                    access_token: creds.accessToken,
+                    access_token: accessToken,
                 }),
                 signal: AbortSignal.timeout(15000),
             },

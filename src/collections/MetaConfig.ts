@@ -413,6 +413,47 @@ export const MetaConfig: CollectionConfig = {
                     description: 'With a Pixel switched on, this site loads it for visitors who allow marketing cookies. Page views, enquiries and purchases go to Meta from the visitor\'s browser and from this server with the same event ID, so each counts once. Nothing needs adding to the site: remove this Pixel from any tag manager the site uses, or its events are counted twice.',
                     fields: [
                         {
+                            name: 'metaBusinessExtensionPanel',
+                            type: 'ui',
+                            admin: {
+                                components: {
+                                    Field: {
+                                        path: 'opscms-meta-plugin/components/MetaConnectPanel',
+                                        exportName: 'MetaBusinessExtensionPanel',
+                                    },
+                                },
+                            },
+                        },
+                        {
+                            name: 'fbeExternalBusinessId',
+                            type: 'text',
+                            access: { create: adminOrAboveField, update: adminOrAboveField },
+                            admin: {
+                                description: 'Set by "Set up with Meta". The ID Meta keeps for this site\'s Business Extension. Removing it there clears it.',
+                                readOnly: true,
+                                condition: (_data, siblingData) => Boolean(siblingData?.fbeExternalBusinessId),
+                            },
+                        },
+                        {
+                            name: 'capiAccessToken',
+                            type: 'text',
+                            access: { create: adminOrAboveField, update: adminOrAboveField },
+                            admin: {
+                                hidden: true,
+                                description: 'Internal: the server token Meta issued through the Business Extension. The Conversions API sends with it. It does not expire like a Page token.',
+                            },
+                            hooks: {
+                                beforeChange: [
+                                    async ({ value, originalDoc, req }) =>
+                                        await encryptBeforeChange({ value, originalDoc, field: { name: 'capiAccessToken' }, req }),
+                                ],
+                                afterRead: [
+                                    ({ value, req, context }) =>
+                                        decryptAfterRead({ value, req, context: context as Record<string, unknown> }),
+                                ],
+                            },
+                        },
+                        {
                             name: 'pixelEnabled',
                             type: 'checkbox',
                             defaultValue: false,

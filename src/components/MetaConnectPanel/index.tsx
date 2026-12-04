@@ -10,6 +10,7 @@ import {
 import { clearedMetaUserConnection } from '../../oauth/clearedConnection'
 
 export { MetaTenantDefaults } from './TenantDefaults'
+export { MetaBusinessExtensionPanel } from './BusinessExtension'
 
 interface DocSnapshot {
     authMethod?: string
@@ -156,8 +157,11 @@ export const MetaConnectPanelField: React.FC = () => {
         postJson('/api/meta-oauth/disconnect', { configId: id })
             .then((data) => {
                 if (data.error) { setActionError(data.error); return }
+                // What the server cleared: a Pixel set up through the Business Extension is kept, so it is not in that list.
                 const cleared = clearedMetaUserConnection()
-                for (const [path, value] of Object.entries(cleared)) {
+                for (const path of Object.keys(cleared)) {
+                    if (!(path in data)) continue
+                    const value = (data as Record<string, unknown>)[path]
                     dispatchFields({ type: 'UPDATE', path, value: value ?? '' })
                 }
                 autoOnce.current = { page: false, catalog: false, pixel: false, number: false }
@@ -502,7 +506,7 @@ export const MetaConnectPanelField: React.FC = () => {
                                     {!doc?.pixelId && (
                                     <div style={stepStyle}>
                                         <div style={stepTitle}>3. Pixel</div>
-                                        <p style={hintStyle}>Used for the Conversions API. Create one if this login does not have a Pixel yet.</p>
+                                        <p style={hintStyle}>Used for the Conversions API. Create one if this login does not have a Pixel yet, or use Set up with Meta on the Pixel &amp; Conversions API tab: Meta creates the Pixel and asks for its terms in its own window.</p>
                                         {(pixels ?? []).length > 0 && (
                                             <div style={{ ...rowStyle, marginBottom: '0.75rem' }}>
                                                 <div style={{ flex: 1 }}>
@@ -568,7 +572,7 @@ export const MetaConnectPanelField: React.FC = () => {
                         </>
                     )}
                     <div style={{ ...stepStyle, display: 'flex', flexDirection: 'column', gap: '0.5rem', alignItems: 'flex-start' }}>
-                        <p style={hintStyle}>Disconnect removes this site’s Facebook login and the Page, catalog, Pixel, and WhatsApp saved from it. You can log in again afterwards.</p>
+                        <p style={hintStyle}>Disconnect removes this site’s Facebook login and the Page, catalog, Pixel, and WhatsApp saved from it. A Pixel from Set up with Meta stays. You can log in again afterwards.</p>
                         <ConnectButton onClick={disconnect} disabled={saving}>
                             {saving ? 'Disconnecting…' : 'Disconnect'}
                         </ConnectButton>

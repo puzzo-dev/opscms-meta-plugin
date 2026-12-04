@@ -37,3 +37,15 @@ describe('clearedMetaUserConnection', () => {
         assert.equal('threadsAccessToken' in cleared, false)
     })
 })
+
+describe('clearedMetaUserConnection — a Pixel from the Business Extension', () => {
+    it('keeps the Pixel and its business when the site set them up with Meta', () => {
+        const cleared = clearedMetaUserConnection({ keepPixel: true })
+        assert.equal('pixelId' in cleared, false)
+        assert.equal('pixelEnabled' in cleared, false)
+        assert.equal('businessManagerId' in cleared, false)
+        assert.equal(cleared.accessToken, null)
+        assert.equal(cleared.catalogId, null)
+        assert.equal(cleared.connectionStatus, 'disconnected')
+    })
+})

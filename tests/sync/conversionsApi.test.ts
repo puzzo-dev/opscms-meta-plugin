@@ -184,3 +184,17 @@ describe('sendConversionEvent — failure handling', () => {
         assert.ok(logged.some(([level]) => level === 'warn'), 'a failure should be logged as a warning')
     })
 })
+
+describe('sendConversionEvent — which token it sends with', () => {
+    it('sends with the Business Extension\'s server token when the site has one', async () => {
+        const calls = stubFetch({ ok: true, status: 200, body: { events_received: 1 } })
+        await sendConversionEvent({ ...CREDS, conversionsToken: 'EAAG-system-user' }, { eventName: 'PageView' })
+        assert.equal(calls[0].body.access_token, 'EAAG-system-user')
+    })
+
+    it('falls back to the Facebook login\'s token without one', async () => {
+        const calls = stubFetch({ ok: true, status: 200, body: { events_received: 1 } })
+        await sendConversionEvent(CREDS, { eventName: 'PageView' })
+        assert.equal(calls[0].body.access_token, 'EAAG-test-token')
+    })
+})

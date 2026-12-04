@@ -82,6 +82,8 @@ export function callerOwnsConfigSite(req: { user?: unknown }, config: Record<str
 /** Resolved Meta API credentials for a single site, decrypted and ready to use. appId/appSecret are deployment-wide (given by the host, see utils/metaCrypto.ts), not part of a site's credentials. */
 export interface MetaCredentials {
     accessToken: string
+    /** The server token from the Business Extension, when the site has one: the Conversions API sends with it before the Page token. */
+    conversionsToken?: string
     businessManagerId?: string
     pixelId?: string
     catalogId?: string
@@ -105,6 +107,8 @@ export interface MetaConfigDoc {
     instagramUsername?: string
     pixelEnabled?: boolean
     pixelId?: string
+    fbeExternalBusinessId?: string
+    capiAccessToken?: string
     catalogEnabled?: boolean
     catalogId?: string
     catalogSourceCollection?: string

@@ -1,9 +1,11 @@
 import type { Endpoint } from 'payload'
 import { encryptCredential, decryptCredential, signOAuthState, verifyOAuthState, getMetaAppCredentials, getMaskedMetaAppId } from '../utils/metaCrypto'
 import { graphGet, graphPost, GRAPH_API_VERSION, PIXEL_TERMS_SUBCODE, pixelTermsUrl } from '../utils/metaGraphClient'
-import { callerOwnsConfigSite, getUserWithRole, asCollectionSlug } from '../types'
+import { callerOwnsConfigSite, asCollectionSlug } from '../types'
 import { clearedMetaUserConnection } from '../oauth/clearedConnection'
-import { oauthPopupResponse } from '../oauth/popupResult'
+import { isAdminOrAbove, callbackRedirectUri, oauthFinished, loadConfig } from '../oauth/connectShared'
+import { configIdFromFbeState } from '../fbe/setup'
+import { finishBusinessExtension } from './metaBusinessExtension'
 import { tokenForCatalog } from '../sync/catalogSync'
 import { listBusinesses } from '../utils/metaBusinesses'
 import { unsubscribeWabaFromApp } from '../utils/wabaSubscription'
@@ -39,39 +41,6 @@ const OAUTH_SCOPES = [
     'whatsapp_business_management',
     'whatsapp_business_messaging',
 ].join(',')
-
-function isAdminOrAbove(req: { user?: unknown }): boolean {
-    const role = getUserWithRole(req.user)?.role
-    return role === 'super-admin' || role === 'admin' || role === 'editor'
-}
-
-function oauthFinished(args: { ok: boolean; error?: string; configId?: string }): Response {
-    const adminBase = `${serverUrl()}/admin/collections/meta-config`
-    const nextPath = args.configId ? `${adminBase}/${args.configId}` : adminBase
-    const params = new URLSearchParams()
-    if (args.ok) params.set('meta_oauth_success', '1')
-    if (args.error) params.set('meta_oauth_error', args.error)
-    const nextUrl = params.size ? `${nextPath}?${params}` : nextPath
-    return oauthPopupResponse({ ok: args.ok, error: args.error ?? null, nextUrl })
-}
-
-function serverUrl(): string {
-    return (process.env.PAYLOAD_PUBLIC_SERVER_URL || '').replace(/\/+$/, '')
-}
-
-function callbackRedirectUri(): string {
-    return `${serverUrl()}/api/meta-oauth/callback`
-}
-
-async function loadConfig(payload: Parameters<Endpoint['handler']>[0]['payload'], configId: string) {
-    return (await payload.findByID({
-        collection: asCollectionSlug('meta-config'),
-        id: configId,
-        depth: 0,
-        overrideAccess: true,
-        context: { preventMasking: true },
-    })) as Record<string, unknown>
-}
 
 // ── GET /meta-oauth/app-info ────────────────────────────────────────────────
 // Tells the admin UI whether the platform-level Meta App (given by the host)
@@ -143,10 +112,14 @@ export const metaOAuthCallbackEndpoint: Endpoint = {
             return oauthFinished({ ok: false, error: 'Missing code or state' })
         }
 
-        const configId = verifyOAuthState(state)
-        if (!configId) {
+        const stateValue = verifyOAuthState(state)
+        if (!stateValue) {
             return oauthFinished({ ok: false, error: 'Invalid or expired connect request — try again' })
         }
+        // The Business Extension comes back to this same address (one redirect URI in the Meta app); its state says so.
+        const fbeConfigId = configIdFromFbeState(stateValue)
+        if (fbeConfigId) return finishBusinessExtension(req.payload, fbeConfigId, code)
+        const configId = stateValue
 
         try {
             await loadConfig(req.payload, configId)
@@ -231,7 +204,8 @@ export const metaOAuthDisconnectEndpoint: Endpoint = {
             if (!removed.ok) req.payload.logger.warn(`[meta:oauth] could not unsubscribe ${wabaId} on disconnect: ${removed.error}`)
         }
 
-        const cleared = clearedMetaUserConnection()
+        // A Pixel set up through the Business Extension is not the Facebook login's: it stays, with the business that owns it.
+        const cleared = clearedMetaUserConnection({ keepPixel: Boolean(config.fbeExternalBusinessId) })
         await req.payload.update({
             collection: asCollectionSlug('meta-config'),
             id: configId,
