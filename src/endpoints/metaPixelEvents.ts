@@ -24,6 +24,31 @@ const IP = /^[0-9a-fA-F:.]{3,45}$/
 
 const refuse = (status: number, error: string): Response => Response.json({ error }, { status })
 
+/** What the event says beyond who sent it: its value, and the catalogue products it is about (Meta matches the event to the site's catalogue by these IDs). */
+function eventCustomData(event: PixelEvent): Record<string, unknown> | undefined {
+    const data: Record<string, unknown> = {}
+    if (event.currency) {
+        data.value = event.value
+        data.currency = event.currency
+    }
+    if (event.contentIds) {
+        data.content_ids = event.contentIds
+        data.content_type = 'product'
+    }
+    return Object.keys(data).length ? data : undefined
+}
+
+/**
+ * The visitor's address, for Meta to match the event with. Cloudflare, in front of the platform, gives it in `cf-connecting-ip` and replaces any value a caller
+ * sent; without Cloudflare the host's own reading of its proxies is used. It is only passed to Meta with the visitor's own event; the limit per visitor keeps
+ * to the host's reading.
+ */
+function visitorAddress(req: PayloadRequest, hostReading: string): string | undefined {
+    const cloudflare = req.headers.get('cf-connecting-ip')?.trim()
+    if (cloudflare && IP.test(cloudflare)) return cloudflare
+    return IP.test(hostReading) ? hostReading : undefined
+}
+
 /** Passes one checked event to Meta. A page view a visit is far too many to log, so only what went wrong is written down. */
 async function deliver(payload: PayloadRequest['payload'], siteSlug: string, event: PixelEvent, ip: string | undefined, userAgent: string | undefined): Promise<void> {
     const creds = await getMetaCredentials(payload, siteSlug)
@@ -31,6 +56,7 @@ async function deliver(payload: PayloadRequest['payload'], siteSlug: string, eve
     const log: LogFn = (level, message) => {
         if (level !== 'info') payload.logger.warn(`${message} (site ${siteSlug})`)
     }
+    const customData = eventCustomData(event)
     await sendConversionEvent(
         creds,
         {
@@ -38,7 +64,7 @@ async function deliver(payload: PayloadRequest['payload'], siteSlug: string, eve
             eventId: event.eventId,
             eventSourceUrl: event.url,
             userData: { clientIpAddress: ip, clientUserAgent: userAgent, fbp: event.fbp, fbc: event.fbc },
-            ...(event.currency ? { customData: { value: event.value, currency: event.currency } } : {}),
+            ...(customData ? { customData } : {}),
         },
         log,
     )
@@ -69,7 +95,7 @@ export function createMetaPixelEventsEndpoint(host?: MetaHost): Endpoint {
             if (!event) return refuse(400, 'Not an event')
 
             const userAgent = req.headers.get('user-agent')?.slice(0, 500) || undefined
-            void deliver(req.payload, siteSlug, event, IP.test(visitor) ? visitor : undefined, userAgent).catch((err) =>
+            void deliver(req.payload, siteSlug, event, visitorAddress(req, visitor), userAgent).catch((err) =>
                 req.payload.logger.warn(`[MetaPixelEvents] ${event.eventName} for ${siteSlug} was not sent: ${err instanceof Error ? err.message : String(err)}`),
             )
             return new Response(null, { status: 202 })

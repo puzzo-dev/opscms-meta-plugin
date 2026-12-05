@@ -33,4 +33,6 @@ export interface PixelEvent {
     fbc?: string
     value?: number
     currency?: string
+    /** The catalogue IDs of the products the event is about (a product page, what went in the cart, what was bought): Meta matches the event to the catalogue's items by them. */
+    contentIds?: string[]
 }

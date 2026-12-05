@@ -9,6 +9,10 @@ const FBC = /^fb\.\d\.\d{10,16}\.[A-Za-z0-9_.-]{1,500}$/
 const CURRENCY = /^[A-Z]{3}$/
 const MAX_URL = 2000
 const MAX_VALUE = 1e12
+/** A catalogue item's ID as a shop sends it: a number, or a SKU of printable characters. */
+const CONTENT_ID = /^[^\u0000-\u001f\u007f]{1,100}$/
+/** More than a page or a cart holds; the rest are left out. */
+const MAX_CONTENT_IDS = 50
 
 const matching = (value: unknown, pattern: RegExp): string | undefined => (typeof value === 'string' && pattern.test(value) ? value : undefined)
 
@@ -21,6 +25,18 @@ function pageAddress(value: unknown, origin: string): string | null {
     } catch {
         return null
     }
+}
+
+/** The product IDs an event names, each once; none when it names none that can be read. */
+function readContentIds(value: unknown): string[] | undefined {
+    if (!Array.isArray(value)) return undefined
+    const ids = new Set<string>()
+    for (const entry of value) {
+        const id = typeof entry === 'number' && Number.isSafeInteger(entry) ? String(entry) : typeof entry === 'string' ? entry.trim() : ''
+        if (CONTENT_ID.test(id)) ids.add(id)
+        if (ids.size === MAX_CONTENT_IDS) break
+    }
+    return ids.size ? [...ids] : undefined
 }
 
 /** What a page of `origin` sent, checked; null when it is not an event. A wrong optional value is left out, not passed on. */
@@ -49,5 +65,7 @@ export function readPixelEvent(text: string, origin: string): PixelEvent | null 
         event.value = given.value
         event.currency = currency
     }
+    const contentIds = readContentIds(given.contentIds)
+    if (contentIds) event.contentIds = contentIds
     return event
 }

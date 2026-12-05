@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1
+
+### Fixed
+
+- **The catalogue match rate stayed at 0%.** A Pixel event can carry the products it is about (`contentIds`, up to 50, the catalogue item IDs). They are sent to the Conversions API as `content_ids` with `content_type: "product"`, so Meta can match ViewContent, AddToCart, InitiateCheckout and Purchase to the catalogue.
+- **Server events had no visitor IP address.** The Conversions API copy now carries the visitor's address from Cloudflare's `cf-connecting-ip` header when it is a valid IP, and otherwise from the address the platform reads. This raises Event Match Quality.
+
 ## 0.8.3
 
 ### Fixed

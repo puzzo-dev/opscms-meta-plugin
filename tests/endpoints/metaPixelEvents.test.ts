@@ -35,8 +35,8 @@ function stubMeta() {
 
 const config = { id: 1, accessToken: 'EAAG-test-token', pixelEnabled: true, pixelId: '111222333444' }
 
-function request(options: { origin?: string | null; text?: string; site?: string; configs?: Array<Record<string, unknown>> } = {}) {
-    const headers = new Headers({ 'user-agent': 'Browser/1.0' })
+function request(options: { origin?: string | null; text?: string; site?: string; configs?: Array<Record<string, unknown>>; headers?: Record<string, string> } = {}) {
+    const headers = new Headers({ 'user-agent': 'Browser/1.0', ...options.headers })
     const origin = options.origin === undefined ? ORIGIN : options.origin
     if (origin) headers.set('origin', origin)
     const warnings: string[] = []
@@ -70,6 +70,28 @@ describe('an event from a site’s page', () => {
         assert.equal(event.event_source_url, `${ORIGIN}/start`)
         assert.deepEqual(event.user_data, { client_ip_address: '203.0.113.9', client_user_agent: 'Browser/1.0', fbp: 'fb.1.1700000000000.1234567890', fbc: 'fb.1.1700000000000.IwAR0abc_-1' })
         assert.deepEqual(event.custom_data, { value: 5000, currency: 'NGN' })
+    })
+
+    it('names the catalogue products it is about, so Meta can match it to the catalogue', async () => {
+        const meta = stubMeta()
+        await post(request({ text: body({ eventName: 'Purchase', value: 12500, currency: 'NGN', contentIds: ['31', 35, '31'] }) }))
+        await meta.delivered
+        assert.deepEqual(meta.sent[0].body.data[0].custom_data, { value: 12500, currency: 'NGN', content_ids: ['31', '35'], content_type: 'product' })
+    })
+
+    it('carries the address Cloudflare gives for the visitor', async () => {
+        const meta = stubMeta()
+        await post(request({ headers: { 'cf-connecting-ip': '2001:db8::7' } }))
+        await meta.delivered
+        assert.equal(meta.sent[0].body.data[0].user_data.client_ip_address, '2001:db8::7')
+    })
+
+    it('carries no address when neither Cloudflare nor the host can tell it', async () => {
+        const meta = stubMeta()
+        const unknown = { isSiteOrigin: async () => true, rateLimit: { check: async () => ({ allowed: true }), clientIp: () => 'unidentified' } } as never
+        await post(request({ headers: { 'cf-connecting-ip': 'not an address' } }), unknown)
+        await meta.delivered
+        assert.equal('client_ip_address' in meta.sent[0].body.data[0].user_data, false)
     })
 
     it('from another site’s page, or from no page, is refused and nothing is sent', async () => {
@@ -109,6 +131,13 @@ describe('reading an event', () => {
         const event = readPixelEvent(body({ fbp: 'nonsense', fbc: '<script>', value: 10 }), ORIGIN)
         assert.deepEqual(event, { eventName: 'PageView', eventId: 'ev-123456', url: `${ORIGIN}/start` })
         assert.equal(readPixelEvent(body({ value: -1, currency: 'NGN' }), ORIGIN)?.value, undefined)
+    })
+
+    it('keeps only product IDs it can read, each once, and none past fifty', () => {
+        assert.deepEqual(readPixelEvent(body({ contentIds: [' 31 ', 31, '', 1.5, null, 'a\u0000b', 'SKU-9/blue'] }), ORIGIN)?.contentIds, ['31', 'SKU-9/blue'])
+        assert.equal(readPixelEvent(body({ contentIds: 'not a list' }), ORIGIN)?.contentIds, undefined)
+        assert.equal(readPixelEvent(body({ contentIds: [] }), ORIGIN)?.contentIds, undefined)
+        assert.equal(readPixelEvent(body({ contentIds: Array.from({ length: 80 }, (_, i) => i + 1) }), ORIGIN)?.contentIds?.length, 50)
     })
 
     it('refuses a page of another address and a malformed ID', () => {
