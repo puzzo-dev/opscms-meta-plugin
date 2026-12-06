@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- **A Lead sent from a site's form had only the visitor's browser and address to match on (Events Manager: IP address, user agent, `fbp` and `fbc` at 100%, nothing else).** The server copy of a Pixel event (`POST /api/meta-events`) now takes who the event is about and sends it to Meta as SHA-256 hashes: `contact` (email, phone, first and last name) as `em`, `ph`, `fn`, `ln`, and `externalId` as `external_id`. It does so on any event, because a customer who is signed in is a person on every event, and a visitor who is not signed in is known by an ID of their own. A value that is not usable (an email without an `@`, a phone number that is not 7 to 15 digits, an ID with other characters than letters, digits and `._:-`) is left out. The clear values are not kept or logged. A phone number typed without its country code takes the site's (`WHATSAPP_DEFAULT_COUNTRY_CODE`, 234 when it is not set).
+
 - **A Lead sent from a workflow had no one to match it to (Events Manager: "0.0/10").** The Trigger Meta Conversion Event step sent only the email and phone written on the step. A step saved with them blank, or with `{{doc.email}}` on a form whose answers are under `doc.values`, sent nothing about the person (or hashed the text `{{doc.email}}`). The step now reads the email, phone, first and last name and the record's ID from the workflow when the step does not name them, and sends them as SHA-256 hashes (`em`, `ph`, `fn`, `ln`, `external_id`). A value that is not usable is left out instead of hashed.
 - **The same record run through the step twice counted as two events.** The event now has an ID made from its name and the record's ID.
 

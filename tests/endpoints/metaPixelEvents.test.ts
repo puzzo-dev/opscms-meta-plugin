@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { afterEach, describe, it } from 'node:test'
 
 import { createMetaPixelEventsEndpoint } from '../../src/endpoints/metaPixelEvents.js'
@@ -77,6 +78,50 @@ describe('an event from a site’s page', () => {
         await post(request({ text: body({ eventName: 'Purchase', value: 12500, currency: 'NGN', contentIds: ['31', 35, '31'] }) }))
         await meta.delivered
         assert.deepEqual(meta.sent[0].body.data[0].custom_data, { value: 12500, currency: 'NGN', content_ids: ['31', '35'], content_type: 'product' })
+    })
+
+    it('hashes who a lead is, from what its form gave, and sends the hashes only', async () => {
+        const meta = stubMeta()
+        const contact = { email: ' Ada@Example.com ', phone: '0803 123 4567', firstName: 'Ada', lastName: 'Byron' }
+        await post(request({ text: body({ eventName: 'Lead', contact }) }))
+        await meta.delivered
+        const sha = (value: string) => createHash('sha256').update(value).digest('hex')
+        const userData = meta.sent[0].body.data[0].user_data
+        assert.deepEqual(userData.em, [sha('ada@example.com')])
+        assert.deepEqual(userData.ph, [sha('2348031234567')])
+        assert.deepEqual(userData.fn, [sha('ada')])
+        assert.deepEqual(userData.ln, [sha('byron')])
+        assert.equal(userData.client_ip_address, '203.0.113.9')
+        assert.equal(JSON.stringify(meta.sent[0].body).includes('Ada@Example.com'), false)
+        assert.equal(JSON.stringify(meta.sent[0].body).includes('ada@example.com'), false)
+    })
+
+    it('knows a visitor by the ID the page gives them, hashed, on any event', async () => {
+        const meta = stubMeta()
+        await post(request({ text: body({ externalId: '3f2b8c1e-5a47-4d0e-9c1a-0b7d6e5f4a32' }) }))
+        await meta.delivered
+        const sha = (value: string) => createHash('sha256').update(value).digest('hex')
+        const userData = meta.sent[0].body.data[0].user_data
+        assert.deepEqual(userData.external_id, [sha('3f2b8c1e-5a47-4d0e-9c1a-0b7d6e5f4a32')])
+        assert.equal('em' in userData, false)
+    })
+
+    it('knows a signed-in customer on any event, by their ID and details', async () => {
+        const meta = stubMeta()
+        await post(request({ text: body({ eventName: 'ViewContent', externalId: '42', contact: { email: 'ada@example.com' } }) }))
+        await meta.delivered
+        const sha = (value: string) => createHash('sha256').update(value).digest('hex')
+        const userData = meta.sent[0].body.data[0].user_data
+        assert.deepEqual(userData.external_id, [sha('42')])
+        assert.deepEqual(userData.em, [sha('ada@example.com')])
+    })
+
+    it('leaves out an ID or details that are not usable', async () => {
+        const meta = stubMeta()
+        await post(request({ text: body({ externalId: 'a b/c', contact: { email: 'nope', phone: '12' } }) }))
+        await meta.delivered
+        const userData = meta.sent[0].body.data[0].user_data
+        for (const key of ['external_id', 'em', 'ph']) assert.equal(key in userData, false)
     })
 
     it('carries the address Cloudflare gives for the visitor', async () => {

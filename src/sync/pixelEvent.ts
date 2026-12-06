@@ -1,4 +1,4 @@
-import type { PixelEvent } from '../types/pixel'
+import type { PixelContact, PixelEvent } from '../types/pixel'
 
 /** The events a visitor's browser may report. Anything else is refused. */
 export const PIXEL_EVENT_NAMES: readonly string[] = ['PageView', 'ViewContent', 'AddToCart', 'InitiateCheckout', 'Purchase', 'Lead', 'CompleteRegistration']
@@ -39,6 +39,28 @@ function readContentIds(value: unknown): string[] | undefined {
     return ids.size ? [...ids] : undefined
 }
 
+/** What an ID may be to be Meta's `external_id`: the page's own ID for the visitor, or the signed-in customer's. */
+const EXTERNAL_ID = /^[A-Za-z0-9._:-]{1,80}$/
+const EMAIL_FORM = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+const MAX_NAME = 100
+
+/** What a form gave about the person, checked: a usable email, a phone number of 7 to 15 digits, and names. Anything else is left out. */
+function readContact(value: unknown): PixelContact | undefined {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+    const given = value as Record<string, unknown>
+    const out: PixelContact = {}
+    const email = typeof given.email === 'string' ? given.email.trim().toLowerCase() : ''
+    if (email.length <= 254 && EMAIL_FORM.test(email)) out.email = email
+    const phone = typeof given.phone === 'string' ? given.phone.trim() : ''
+    const digits = phone.replace(/\D/g, '').length
+    if (phone.length <= 30 && digits >= 7 && digits <= 15) out.phone = phone
+    for (const [key, field] of [['firstName', 'firstName'], ['lastName', 'lastName']] as const) {
+        const name = typeof given[key] === 'string' ? (given[key] as string).trim().slice(0, MAX_NAME) : ''
+        if (name) out[field] = name
+    }
+    return Object.keys(out).length ? out : undefined
+}
+
 /** What a page of `origin` sent, checked; null when it is not an event. A wrong optional value is left out, not passed on. */
 export function readPixelEvent(text: string, origin: string): PixelEvent | null {
     let body: unknown
@@ -67,5 +89,10 @@ export function readPixelEvent(text: string, origin: string): PixelEvent | null 
     }
     const contentIds = readContentIds(given.contentIds)
     if (contentIds) event.contentIds = contentIds
+    // Who it is about: what a form gave, or what is known of the customer who is signed in; and the ID the page knows them by (a visitor has one too).
+    const contact = readContact(given.contact)
+    if (contact) event.contact = contact
+    const externalId = matching(given.externalId, EXTERNAL_ID)
+    if (externalId) event.externalId = externalId
     return event
 }

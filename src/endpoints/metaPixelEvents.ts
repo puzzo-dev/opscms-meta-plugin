@@ -1,6 +1,7 @@
 import type { Endpoint, PayloadRequest } from 'payload'
 
 import { sendConversionEvent } from '../sync/conversionsApi'
+import { hashContact } from '../sync/leadContact'
 import { readPixelEvent } from '../sync/pixelEvent'
 import type { LogFn } from '../types'
 import type { MetaHost } from '../types/host'
@@ -63,7 +64,14 @@ async function deliver(payload: PayloadRequest['payload'], siteSlug: string, eve
             eventName: event.eventName,
             eventId: event.eventId,
             eventSourceUrl: event.url,
-            userData: { clientIpAddress: ip, clientUserAgent: userAgent, fbp: event.fbp, fbc: event.fbc },
+            userData: {
+                clientIpAddress: ip,
+                clientUserAgent: userAgent,
+                fbp: event.fbp,
+                fbc: event.fbc,
+                // Who it is about, hashed here; the clear values are not kept or logged.
+                ...(event.contact || event.externalId ? hashContact({ ...event.contact, externalId: event.externalId }, process.env.WHATSAPP_DEFAULT_COUNTRY_CODE ?? '234') : {}),
+            },
             ...(customData ? { customData } : {}),
         },
         log,

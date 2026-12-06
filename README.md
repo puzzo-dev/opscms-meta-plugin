@@ -251,9 +251,10 @@ A host makes the Pixel appear on a site with two options of `metaPlugin({ host }
 | `isSiteOrigin(payload, siteSlug, origin)` | Whether an `Origin` is one of the site's own addresses. |
 | `rateLimit` | The per-visitor limit and the visitor's address. |
 
-`serverUrl` is `<PAYLOAD_PUBLIC_SERVER_URL>/api/meta-events?site=<slug>`. The storefront loads the Pixel (after the visitor allows marketing cookies), fires each event with an `eventID`, and posts the same event to `serverUrl` as a plain-text JSON body (`eventName`, `eventId`, `url`, and optionally `fbp`, `fbc`, `value`, `currency`, `contentIds`).
+`serverUrl` is `<PAYLOAD_PUBLIC_SERVER_URL>/api/meta-events?site=<slug>`. The storefront loads the Pixel (after the visitor allows marketing cookies), fires each event with an `eventID`, and posts the same event to `serverUrl` as a plain-text JSON body (`eventName`, `eventId`, `url`, and optionally `fbp`, `fbc`, `value`, `currency`, `contentIds`, `contact` and `externalId`).
 
 - `contentIds` (up to 50) are the catalogue item IDs the event is about. The server copy sends them as `content_ids` with `content_type: "product"`, so Meta can match ViewContent, AddToCart, InitiateCheckout and Purchase to the catalog.
+- `contact` (`email`, `phone`, `firstName`, `lastName`) and `externalId` say who the event is about: what a form gave, or the details of the customer who is signed in, and the ID the page knows them by (the customer's own, or a random one kept in the visitor's cookie). The server copy hashes them with SHA-256 into `em`, `ph`, `fn`, `ln` and `external_id`, and does not keep or log the clear values. A value that cannot be used is left out. A phone number typed without its country code takes `WHATSAPP_DEFAULT_COUNTRY_CODE` (234 when it is not set). They raise Event Match Quality.
 - The server copy carries the visitor's IP address. It comes from Cloudflare's `cf-connecting-ip` header when that is a valid address, and otherwise from the address the host reads. This raises Event Match Quality.
 
 `ConversionEventInput.userData` accepts pre-hashed `emailHash`/`phoneHash`/`firstNameHash`/`lastNameHash`/`externalIdHash` (SHA-256, caller hashes before calling — never pass raw PII here) for better event match quality. The workflow step below does this hashing for you.

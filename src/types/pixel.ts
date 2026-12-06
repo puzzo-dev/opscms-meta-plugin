@@ -35,4 +35,16 @@ export interface PixelEvent {
     currency?: string
     /** The catalogue IDs of the products the event is about (a product page, what went in the cart, what was bought): Meta matches the event to the catalogue's items by them. */
     contentIds?: string[]
+    /** What is known of the person: what a form gave, or the details of the customer who is signed in. Hashed before it goes to Meta; never kept. */
+    contact?: PixelContact
+    /** The ID the page knows the person by: the customer's own, or else a random one kept for the visitor. */
+    externalId?: string
+}
+
+/** Who an event is about, as the page's form had it. */
+export interface PixelContact {
+    email?: string
+    phone?: string
+    firstName?: string
+    lastName?: string
 }
