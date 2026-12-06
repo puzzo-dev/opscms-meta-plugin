@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.5
+
+### Fixed
+
+- **A Lead sent from a workflow had no one to match it to (Events Manager: "0.0/10").** The Trigger Meta Conversion Event step sent only the email and phone written on the step. A step saved with them blank, or with `{{doc.email}}` on a form whose answers are under `doc.values`, sent nothing about the person (or hashed the text `{{doc.email}}`). The step now reads the email, phone, first and last name and the record's ID from the workflow when the step does not name them, and sends them as SHA-256 hashes (`em`, `ph`, `fn`, `ln`, `external_id`). A value that is not usable is left out instead of hashed.
+- **The same record run through the step twice counted as two events.** The event now has an ID made from its name and the record's ID.
+
 ## 0.9.4
 
 ### Changed

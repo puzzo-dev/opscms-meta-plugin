@@ -4,6 +4,10 @@ export interface ConversionEventUserData {
     /** SHA-256 hashed by the caller before this reaches here — never send raw PII to Meta. */
     emailHash?: string
     phoneHash?: string
+    /** SHA-256 of the lowercase letters of the first and last name, and of the ID of the record the event is about. Hashed by the caller too. */
+    firstNameHash?: string
+    lastNameHash?: string
+    externalIdHash?: string
     clientIpAddress?: string
     clientUserAgent?: string
     /** The Pixel's browser cookie (`_fbp`) and the ad click it came from (`_fbc`): Meta takes both as they are. */
@@ -65,6 +69,9 @@ export async function sendConversionEvent(
     const userData: Record<string, unknown> = {}
     if (input.userData?.emailHash) userData.em = [input.userData.emailHash]
     if (input.userData?.phoneHash) userData.ph = [input.userData.phoneHash]
+    if (input.userData?.firstNameHash) userData.fn = [input.userData.firstNameHash]
+    if (input.userData?.lastNameHash) userData.ln = [input.userData.lastNameHash]
+    if (input.userData?.externalIdHash) userData.external_id = [input.userData.externalIdHash]
     if (input.userData?.clientIpAddress) userData.client_ip_address = input.userData.clientIpAddress
     if (input.userData?.clientUserAgent) userData.client_user_agent = input.userData.clientUserAgent
     if (input.userData?.fbp) userData.fbp = input.userData.fbp

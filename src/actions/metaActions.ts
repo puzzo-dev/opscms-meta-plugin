@@ -1,11 +1,6 @@
-import { createHash } from 'node:crypto'
 import { getMetaCredentials } from '../utils/metaCredentials'
 import { sendConversionEvent } from '../sync/conversionsApi'
-
-/** SHA-256 of a normalized (trimmed, lowercased) value — Meta CAPI's required PII hashing for em/ph match keys. Never send raw PII to Meta. */
-function hashPii(value: string): string {
-    return createHash('sha256').update(value.trim().toLowerCase()).digest('hex')
-}
+import { contactFromContext, hashContact, isFilledIn } from '../sync/leadContact'
 
 // ── Shared value resolution ─────────────────────────────────────────────────
 // Same {{key}} / {{nested.path}} substitution as opscms-erpnext-plugin's
@@ -64,8 +59,14 @@ export async function metaConversionEventHandler(ctx: any): Promise<any> {
     const currency = step.currency ? String(resolveValue(String(step.currency), workflowContext)) : 'NGN'
     const contentName = step.content_name ? String(resolveValue(String(step.content_name), workflowContext)) : undefined
     const eventSourceUrl = step.event_source_url ? String(resolveValue(String(step.event_source_url), workflowContext)) : undefined
-    const email = step.email ? String(resolveValue(String(step.email), workflowContext)) : undefined
-    const phone = step.phone ? String(resolveValue(String(step.phone), workflowContext)) : undefined
+    // What the step names comes first; whatever it leaves blank, or names with a value the workflow does not have, is read from the workflow itself
+    // (a form's answers, the record, its customer), so an event is never sent with no one to match it to (see sync/leadContact.ts).
+    const named = (value: unknown): string | undefined => {
+        const resolved = value ? String(resolveValue(String(value), workflowContext)) : undefined
+        return isFilledIn(resolved) ? resolved : undefined
+    }
+    const known = contactFromContext(workflowContext)
+    const contact = { ...known, email: named(step.email) ?? known.email, phone: named(step.phone) ?? known.phone }
 
     const customData: Record<string, unknown> = {}
     if (numericValue !== undefined && !Number.isNaN(numericValue)) {
@@ -74,14 +75,15 @@ export async function metaConversionEventHandler(ctx: any): Promise<any> {
     }
     if (contentName) customData.content_name = contentName
 
-    const userData: { emailHash?: string; phoneHash?: string } = {}
-    if (email) userData.emailHash = hashPii(email)
-    if (phone) userData.phoneHash = hashPii(phone.replace(/[^0-9]/g, ''))
+    const userData = hashContact(contact, process.env.WHATSAPP_DEFAULT_COUNTRY_CODE ?? '234')
+    // The event's own ID, so that the same record run through the step again (a retry) is one event to Meta, not two.
+    const eventId = contact.externalId ? `${eventName.toLowerCase()}.${contact.externalId}` : undefined
 
     const result = await sendConversionEvent(
         creds,
         {
             eventName,
+            ...(eventId ? { eventId } : {}),
             eventSourceUrl,
             customData: Object.keys(customData).length > 0 ? customData : undefined,
             userData: Object.keys(userData).length > 0 ? userData : undefined,
