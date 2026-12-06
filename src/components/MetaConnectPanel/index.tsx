@@ -1,13 +1,13 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { useDocumentInfo, useForm } from '@payloadcms/ui'
+import { useDocumentInfo } from '@payloadcms/ui'
 import {
     FieldWrapper, LoadingState, EmptyState, ErrorState, SuccessState,
     ConnectButton, StyledSelect, useOAuthRedirectMessage,
     useMetaAppInfo, MetaAppInfoBadge, DetailList, openMetaOAuthPopup,
     openMetaPagePopup, readJson } from '../shared'
-import { clearedMetaUserConnection } from '../../oauth/clearedConnection'
+import { useShowSavedDocument } from '../savedDocument'
 
 export { MetaTenantDefaults } from './TenantDefaults'
 export { MetaBusinessExtensionPanel } from './BusinessExtension'
@@ -34,8 +34,7 @@ interface BusinessOption { id: string; name: string }
 const stepStyle: React.CSSProperties = { marginTop: '1.25rem' }
 const stepTitle: React.CSSProperties = { fontWeight: 600, marginBottom: '0.35rem' }
 const hintStyle: React.CSSProperties = { fontSize: '0.8125rem', lineHeight: 1.45, margin: '0 0 0.5rem' }
-const rowStyle: React.CSSProperties = { display: 'flex', gap: '0.75rem', alignItems: 'flex-end' }
-const nameInputStyle: React.CSSProperties = { width: '100%', padding: '0.5rem 0.6rem' }
+const nameInputStyle: React.CSSProperties = { padding: '0.5rem 0.6rem' }
 
 /**
  * After Continue with Facebook, this site's login picks a Page, a catalog
@@ -45,7 +44,7 @@ const nameInputStyle: React.CSSProperties = { width: '100%', padding: '0.5rem 0.
  */
 export const MetaConnectPanelField: React.FC = () => {
     const { id } = useDocumentInfo()
-    const { dispatchFields } = useForm()
+    const showSaved = useShowSavedDocument()
     const redirectMsg = useOAuthRedirectMessage('meta_oauth_success', 'meta_oauth_error')
     const appInfo = useMetaAppInfo()
 
@@ -55,6 +54,7 @@ export const MetaConnectPanelField: React.FC = () => {
     const [loadingPages, setLoadingPages] = useState(false)
     const [selectedPageId, setSelectedPageId] = useState('')
     const [saving, setSaving] = useState(false)
+    const [disconnecting, setDisconnecting] = useState(false)
     const [actionError, setActionError] = useState<string | null>(null)
     const [facebookName, setFacebookName] = useState<string | null>(null)
 
@@ -75,15 +75,22 @@ export const MetaConnectPanelField: React.FC = () => {
     const [autoPageFailed, setAutoPageFailed] = useState(false)
     const autoOnce = useRef({ page: false, catalog: false, pixel: false, number: false })
 
-    const loadDoc = useCallback(() => {
-        if (!id) return
+    /** Reads the saved document for this panel. Returns it (null when it could not be read). */
+    const loadDoc = useCallback((): Promise<unknown> => {
+        if (!id) return Promise.resolve(null)
         setLoadingDoc(true)
-        fetch(`/api/meta-config/${id}?depth=0`)
+        return fetch(`/api/meta-config/${id}?depth=0`)
             .then(readJson)
-            .then((data) => setDoc(data))
-            .catch(() => { /* ignore */ })
+            .then((data) => {
+                setDoc(data)
+                return data
+            })
+            .catch(() => null)
             .finally(() => setLoadingDoc(false))
     }, [id])
+
+    /** After a step saved on the server: reads the document again, and shows in the form what was saved (the fields it switched on included), as a reload would. */
+    const loadSaved = useCallback(() => loadDoc().then(showSaved), [loadDoc, showSaved])
 
     const isConnected = doc?.authMethod === 'oauth'
     const hasPage = Boolean(doc?.facebookPageId)
@@ -146,24 +153,18 @@ export const MetaConnectPanelField: React.FC = () => {
         setActionError(null)
         openMetaOAuthPopup(`/api/meta-oauth/start?configId=${id}&popup=1`, (result) => {
             if (result.error) setActionError(result.error)
-            loadDoc()
+            void loadSaved()
         })
     }
 
     const disconnect = () => {
         if (!id) return
         setSaving(true)
+        setDisconnecting(true)
         setActionError(null)
         postJson('/api/meta-oauth/disconnect', { configId: id })
             .then((data) => {
                 if (data.error) { setActionError(data.error); return }
-                // What the server cleared: a Pixel set up through the Business Extension is kept, so it is not in that list.
-                const cleared = clearedMetaUserConnection()
-                for (const path of Object.keys(cleared)) {
-                    if (!(path in data)) continue
-                    const value = (data as Record<string, unknown>)[path]
-                    dispatchFields({ type: 'UPDATE', path, value: value ?? '' })
-                }
                 autoOnce.current = { page: false, catalog: false, pixel: false, number: false }
                 setAutoPageFailed(false)
                 setPages(null)
@@ -175,10 +176,10 @@ export const MetaConnectPanelField: React.FC = () => {
                 setSelectedCatalogId('')
                 setSelectedPixelId('')
                 setSelectedNumberId('')
-                loadDoc()
+                void loadSaved()
             })
             .catch(() => setActionError('Failed to disconnect'))
-            .finally(() => setSaving(false))
+            .finally(() => { setSaving(false); setDisconnecting(false) })
     }
 
     const postJson = (url: string, body: Record<string, unknown>) =>
@@ -200,24 +201,11 @@ export const MetaConnectPanelField: React.FC = () => {
                     if (pageId) setAutoPageFailed(true)
                     return
                 }
-                dispatchFields({ type: 'UPDATE', path: 'facebookPageId', value: data.facebookPageId })
-                dispatchFields({ type: 'UPDATE', path: 'facebookPageName', value: data.facebookPageName })
-                dispatchFields({ type: 'UPDATE', path: 'instagramBusinessAccountId', value: data.instagramBusinessAccountId || '' })
-                dispatchFields({ type: 'UPDATE', path: 'instagramUsername', value: data.instagramUsername || '' })
-                dispatchFields({ type: 'UPDATE', path: 'connectionStatus', value: 'connected' })
-                dispatchFields({ type: 'UPDATE', path: 'authMethod', value: 'oauth' })
-                loadDoc()
+                void loadSaved()
                 setPages(null)
             })
             .catch(() => setActionError('Failed to select Page'))
             .finally(() => setSaving(false))
-    }
-
-    const rememberCatalog = (catalogId: string, businessId?: string) => {
-        dispatchFields({ type: 'UPDATE', path: 'catalogEnabled', value: true })
-        dispatchFields({ type: 'UPDATE', path: 'catalogId', value: catalogId })
-        dispatchFields({ type: 'UPDATE', path: 'catalogSourceCollection', value: 'catalogue-items' })
-        if (businessId) dispatchFields({ type: 'UPDATE', path: 'businessManagerId', value: businessId })
     }
 
     const useCatalog = (catalogId?: string) => {
@@ -229,9 +217,8 @@ export const MetaConnectPanelField: React.FC = () => {
         postJson('/api/meta-catalog/select', { configId: id, catalogId: catalog.id, businessId: catalog.businessId })
             .then((data) => {
                 if (data.error) { setAssetsError(data.error); return }
-                rememberCatalog(catalog.id, catalog.businessId)
                 setStepMessage(`Catalog “${catalog.name}” is the one this site syncs to.`)
-                loadDoc()
+                void loadSaved()
             })
             .catch(() => setAssetsError('Failed to save the catalog'))
             .finally(() => setSaving(false))
@@ -248,20 +235,13 @@ export const MetaConnectPanelField: React.FC = () => {
         })
             .then((data) => {
                 if (data.error) { setAssetsError(data.error); return }
-                rememberCatalog(data.catalogId, data.businessId)
                 setNewCatalogName('')
                 setStepMessage(`Created catalog “${data.name}” and selected it for this site.`)
                 loadAssets()
-                loadDoc()
+                void loadSaved()
             })
             .catch(() => setAssetsError('Failed to create the catalog'))
             .finally(() => setSaving(false))
-    }
-
-    const rememberPixel = (pixelId: string, businessId?: string) => {
-        dispatchFields({ type: 'UPDATE', path: 'pixelEnabled', value: true })
-        dispatchFields({ type: 'UPDATE', path: 'pixelId', value: pixelId })
-        if (businessId) dispatchFields({ type: 'UPDATE', path: 'businessManagerId', value: businessId })
     }
 
     const usePixel = (pixelId?: string) => {
@@ -270,12 +250,11 @@ export const MetaConnectPanelField: React.FC = () => {
         if (!id || !choice) return
         setSaving(true)
         setStepMessage(null)
-        postJson('/api/meta-oauth/select-pixel', { configId: id, pixelId: choice })
+        postJson('/api/meta-oauth/select-pixel', { configId: id, pixelId: choice, businessId: pixel?.businessId })
             .then((data) => {
                 if (data.error) { setAssetsError(data.error); return }
-                rememberPixel(data.pixelId, pixel?.businessId)
                 setStepMessage(`Pixel “${data.name}” is the one this site uses.`)
-                loadDoc()
+                void loadSaved()
             })
             .catch(() => setAssetsError('Failed to save the Pixel'))
             .finally(() => setSaving(false))
@@ -297,11 +276,10 @@ export const MetaConnectPanelField: React.FC = () => {
                     return
                 }
                 setTermsUrl(null)
-                rememberPixel(data.pixelId, data.businessId)
                 setNewPixelName('')
                 setStepMessage(`Created Pixel “${newPixelName.trim()}” and selected it for this site.`)
                 loadAssets()
-                loadDoc()
+                void loadSaved()
             })
             .catch(() => setAssetsError('Failed to create the Pixel'))
             .finally(() => setSaving(false))
@@ -328,10 +306,7 @@ export const MetaConnectPanelField: React.FC = () => {
         postJson('/api/meta-whatsapp/select', { configId: id, phoneNumberId: choice })
             .then((data) => {
                 if (data.error) { setAssetsError(data.error); return }
-                dispatchFields({ type: 'UPDATE', path: 'whatsappEnabled', value: true })
-                dispatchFields({ type: 'UPDATE', path: 'whatsappPhoneNumberId', value: data.phoneNumberId })
-                dispatchFields({ type: 'UPDATE', path: 'whatsappBusinessAccountId', value: data.wabaId })
-                loadDoc()
+                void loadSaved()
             })
             .catch(() => setAssetsError('Failed to save the WhatsApp number'))
             .finally(() => setSaving(false))
@@ -377,7 +352,7 @@ export const MetaConnectPanelField: React.FC = () => {
     ) : pages.length === 0 ? (
         <EmptyState message="No Pages found for this Facebook account. Make sure you admin at least one Facebook Page." />
     ) : (
-        <div style={rowStyle}>
+        <div className="opscms-meta-row">
             <div style={{ flex: 1 }}>
                 <StyledSelect
                     path="metaConnectPanel_pageSelect"
@@ -473,7 +448,7 @@ export const MetaConnectPanelField: React.FC = () => {
                                             </div>
                                         )}
                                         {catalogs.length > 0 && (
-                                            <div style={{ ...rowStyle, marginBottom: '0.75rem' }}>
+                                            <div className="opscms-meta-row" style={{ marginBottom: '0.75rem' }}>
                                                 <div style={{ flex: 1 }}>
                                                     <StyledSelect
                                                         path="metaConnectPanel_catalog"
@@ -489,7 +464,7 @@ export const MetaConnectPanelField: React.FC = () => {
                                                 <ConnectButton onClick={() => useCatalog()} disabled={!(selectedCatalogId || doc?.catalogId) || saving}>Use this catalog</ConnectButton>
                                             </div>
                                         )}
-                                        <div style={rowStyle}>
+                                        <div className="opscms-meta-row">
                                             <input
                                                 style={nameInputStyle}
                                                 value={newCatalogName}
@@ -508,7 +483,7 @@ export const MetaConnectPanelField: React.FC = () => {
                                         <div style={stepTitle}>3. Pixel</div>
                                         <p style={hintStyle}>Used for the Conversions API. Create one if this login does not have a Pixel yet, or use Set up with Meta on the Pixel &amp; Conversions API tab: Meta creates the Pixel and asks for its terms in its own window.</p>
                                         {(pixels ?? []).length > 0 && (
-                                            <div style={{ ...rowStyle, marginBottom: '0.75rem' }}>
+                                            <div className="opscms-meta-row" style={{ marginBottom: '0.75rem' }}>
                                                 <div style={{ flex: 1 }}>
                                                     <StyledSelect
                                                         path="metaConnectPanel_pixel"
@@ -521,7 +496,7 @@ export const MetaConnectPanelField: React.FC = () => {
                                                 <ConnectButton onClick={() => usePixel()} disabled={!(selectedPixelId || doc?.pixelId) || saving}>Use this Pixel</ConnectButton>
                                             </div>
                                         )}
-                                        <div style={rowStyle}>
+                                        <div className="opscms-meta-row">
                                             <input
                                                 style={nameInputStyle}
                                                 value={newPixelName}
@@ -547,7 +522,7 @@ export const MetaConnectPanelField: React.FC = () => {
                                         ) : numbers.length === 0 ? (
                                             <EmptyState message="No WhatsApp Business numbers on this Facebook login. Disconnect, then log in again, if this account should include WhatsApp." />
                                         ) : (
-                                            <div style={rowStyle}>
+                                            <div className="opscms-meta-row">
                                                 <div style={{ flex: 1 }}>
                                                     <StyledSelect
                                                         path="metaConnectPanel_whatsapp"
@@ -574,7 +549,7 @@ export const MetaConnectPanelField: React.FC = () => {
                     <div style={{ ...stepStyle, display: 'flex', flexDirection: 'column', gap: '0.5rem', alignItems: 'flex-start' }}>
                         <p style={hintStyle}>Disconnect removes this site’s Facebook login and the Page, catalog, Pixel, and WhatsApp saved from it. A Pixel from Set up with Meta stays. You can log in again afterwards.</p>
                         <ConnectButton onClick={disconnect} disabled={saving}>
-                            {saving ? 'Disconnecting…' : 'Disconnect'}
+                            {disconnecting ? 'Disconnecting…' : 'Disconnect'}
                         </ConnectButton>
                     </div>
                 </>

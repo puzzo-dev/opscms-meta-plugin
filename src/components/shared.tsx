@@ -59,8 +59,24 @@ interface FieldWrapperProps {
     children: React.ReactNode
 }
 
+/**
+ * Layout the panels share. A row is a field (a select or a text box) and the button that acts on it, side by side:
+ *  - the row is as tall as the field, and the button is stretched to that height, so the two line up whatever Payload's theme sets;
+ *  - Payload gives a field a bottom margin and a button a top and bottom margin; both are taken off inside a row, which is what made the button sit lower or higher than the field;
+ *  - a button label stays on one line, and the field is the part that shrinks.
+ */
+export const META_PANEL_CSS = `
+.opscms-meta-row{display:flex;gap:.75rem;align-items:stretch;min-height:calc(var(--base,20px)*2)}
+.opscms-meta-row>div{flex:1 1 0;min-width:0}
+.opscms-meta-row .field-type{margin-bottom:0}
+.opscms-meta-row input{margin:0;min-width:0;flex:1 1 0}
+.opscms-meta-row>.btn,.opscms-meta-row>.opscms-meta-btn{flex:none;align-self:stretch;margin-block:0;display:inline-flex;align-items:center;justify-content:center}
+.opscms-meta-btn,.opscms-meta-btn *{white-space:nowrap}
+`
+
 export const FieldWrapper: React.FC<FieldWrapperProps> = ({ path, label, description, children }) => (
     <div style={fieldWrapperStyle}>
+        <style>{META_PANEL_CSS}</style>
         {label && <FieldLabel label={label} path={path} />}
         {children}
         {description && <div style={descriptionStyle}>{description}</div>}
@@ -84,7 +100,7 @@ export const SuccessState: React.FC<{ message: string }> = ({ message }) => (
 )
 
 export const ConnectButton: React.FC<{ onClick: () => void; disabled?: boolean; children: React.ReactNode }> = ({ onClick, disabled, children }) => (
-    <Button type="button" buttonStyle="primary" size="medium" disabled={disabled} onClick={onClick}>
+    <Button type="button" buttonStyle="primary" size="medium" className="opscms-meta-btn" disabled={disabled} onClick={onClick}>
         {children}
     </Button>
 )

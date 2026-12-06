@@ -359,13 +359,14 @@ export const metaOAuthListPixelsEndpoint: Endpoint = {
     },
 }
 
-// ── POST /meta-oauth/select-pixel { configId, pixelId } ─────────────────────
+// ── POST /meta-oauth/select-pixel { configId, pixelId, businessId? } ────────
+// businessId: the business the Pixel was listed under (GET /meta-oauth/pixels), saved as the business, as choosing a catalog does.
 export const metaOAuthSelectPixelEndpoint: Endpoint = {
     path: '/meta-oauth/select-pixel',
     method: 'post',
     handler: async (req) => {
         if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-        const body = (await req.json?.()) as { configId?: string; pixelId?: string } | undefined
+        const body = (await req.json?.()) as { configId?: string; pixelId?: string; businessId?: unknown } | undefined
         if (!body?.configId || !body.pixelId) {
             return Response.json({ error: 'Missing configId or pixelId' }, { status: 400 })
         }
@@ -385,7 +386,11 @@ export const metaOAuthSelectPixelEndpoint: Endpoint = {
         await req.payload.update({
             collection: asCollectionSlug('meta-config'),
             id: body.configId,
-            data: { pixelId: pixel.data.id, pixelEnabled: true },
+            data: {
+                pixelId: pixel.data.id,
+                pixelEnabled: true,
+                ...(typeof body.businessId === 'string' && /^\d{1,25}$/.test(body.businessId) ? { businessManagerId: body.businessId } : {}),
+            },
             overrideAccess: true,
             context: { skipConnectionTest: true },
         })

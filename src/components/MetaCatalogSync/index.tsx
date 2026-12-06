@@ -1,9 +1,10 @@
 'use client'
 
 import React, { useCallback, useState } from 'react'
-import { useDocumentInfo, useForm, useFormFields } from '@payloadcms/ui'
+import { useDocumentInfo, useFormFields } from '@payloadcms/ui'
 import {
     FieldWrapper, LoadingState, EmptyState, ErrorState, SuccessState, ConnectButton, StyledSelect, readJson } from '../shared'
+import { readSavedConfig, useShowSavedDocument } from '../savedDocument'
 
 interface CatalogOption {
     id: string
@@ -19,9 +20,8 @@ interface CatalogOption {
  */
 export const MetaCatalogSyncField: React.FC = () => {
     const { id } = useDocumentInfo()
-    const { dispatchFields } = useForm()
+    const showSaved = useShowSavedDocument()
     const catalogEnabled = useFormFields(([fields]) => Boolean(fields.catalogEnabled?.value))
-    const sourceCollection = useFormFields(([fields]) => fields.catalogSourceCollection?.value)
     const [catalogs, setCatalogs] = useState<CatalogOption[] | null>(null)
     const [selected, setSelected] = useState('')
     const [loading, setLoading] = useState(false)
@@ -57,12 +57,7 @@ export const MetaCatalogSyncField: React.FC = () => {
             .then(readJson)
             .then((data) => {
                 if (data.error) { setError(data.error); return }
-                dispatchFields({ type: 'UPDATE', path: 'catalogEnabled', value: true })
-                dispatchFields({ type: 'UPDATE', path: 'catalogId', value: catalog.id })
-                dispatchFields({ type: 'UPDATE', path: 'businessManagerId', value: catalog.businessId })
-                if (!sourceCollection) {
-                    dispatchFields({ type: 'UPDATE', path: 'catalogSourceCollection', value: 'catalogue-items' })
-                }
+                void readSavedConfig(id).then(showSaved)
                 setMessage(`This site will sync commerce products to “${catalog.name}”. Save the document after you set the product link template.`)
             })
             .catch(() => setError('Failed to save the catalog'))
@@ -111,7 +106,7 @@ export const MetaCatalogSyncField: React.FC = () => {
             ) : catalogs.length === 0 ? (
                 <EmptyState message="No product catalogs on this Facebook account. Create one in Meta Commerce Manager, then load again." />
             ) : (
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end' }}>
+                <div className="opscms-meta-row">
                     <div style={{ flex: 1 }}>
                         <StyledSelect
                             path="metaCatalogSyncPanel_catalog"

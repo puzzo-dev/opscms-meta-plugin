@@ -1,11 +1,12 @@
 'use client'
 
 import React, { useCallback, useEffect, useState } from 'react'
-import { useDocumentInfo, useForm } from '@payloadcms/ui'
+import { useDocumentInfo } from '@payloadcms/ui'
 import {
     FieldWrapper, LoadingState, EmptyState, ErrorState, SuccessState, ConnectButton,
     useMetaAppInfo, openMetaOAuthPopup, readJson,
 } from '../shared'
+import { useShowSavedDocument } from '../savedDocument'
 
 interface ExtensionSnapshot {
     fbeExternalBusinessId?: string | null
@@ -23,7 +24,7 @@ const rowStyle: React.CSSProperties = { display: 'flex', gap: '0.75rem', flexWra
  */
 export const MetaBusinessExtensionPanel: React.FC = () => {
     const { id } = useDocumentInfo()
-    const { dispatchFields } = useForm()
+    const showSaved = useShowSavedDocument()
     const appInfo = useMetaAppInfo()
     const [doc, setDoc] = useState<ExtensionSnapshot | null>(null)
     const [loading, setLoading] = useState(false)
@@ -43,14 +44,6 @@ export const MetaBusinessExtensionPanel: React.FC = () => {
 
     useEffect(() => { void loadDoc() }, [loadDoc])
 
-    /** Puts what the server saved into the open form, so a later Save does not write the old values back. */
-    const syncForm = (values: ExtensionSnapshot) => {
-        dispatchFields({ type: 'UPDATE', path: 'fbeExternalBusinessId', value: values.fbeExternalBusinessId ?? '' })
-        dispatchFields({ type: 'UPDATE', path: 'pixelId', value: values.pixelId ?? '' })
-        dispatchFields({ type: 'UPDATE', path: 'pixelEnabled', value: Boolean(values.pixelEnabled) })
-        if (values.businessManagerId) dispatchFields({ type: 'UPDATE', path: 'businessManagerId', value: values.businessManagerId })
-    }
-
     const start = () => {
         if (!id) return
         setError(null)
@@ -59,7 +52,8 @@ export const MetaBusinessExtensionPanel: React.FC = () => {
             if (result.error) setError(result.error)
             void loadDoc().then((fresh) => {
                 if (!fresh) return
-                syncForm(fresh)
+                // What the server saved goes into the open form, so a later Save does not write the old values back.
+                void showSaved(fresh)
                 if (fresh.fbeExternalBusinessId && fresh.pixelId && !result.error) setNotice(`Meta set up Pixel ${fresh.pixelId}. The site loads it for visitors who allow marketing cookies.`)
             })
         })
@@ -83,9 +77,8 @@ export const MetaBusinessExtensionPanel: React.FC = () => {
             .then(readJson)
             .then((data: { error?: string; warning?: string | null }) => {
                 if (data.error) { setError(data.error); return }
-                syncForm({ fbeExternalBusinessId: null, pixelId: null, pixelEnabled: false })
                 setNotice(data.warning || 'Removed. Meta no longer sends this site\'s Pixel through the Business Extension.')
-                void loadDoc()
+                void loadDoc().then(showSaved)
             })
             .catch(() => setError('Failed to remove the Business Extension'))
             .finally(() => setBusy(false))

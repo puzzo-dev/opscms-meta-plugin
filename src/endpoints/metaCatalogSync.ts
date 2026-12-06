@@ -2,7 +2,7 @@ import type { Endpoint } from 'payload'
 import { decryptCredential } from '../utils/metaCrypto'
 import { graphGet, graphPost } from '../utils/metaGraphClient'
 import { callerOwnsConfigSite, asCollectionSlug, getUserWithRole } from '../types'
-import { catalogSourceSlug, relationId } from '../sync/catalogProduct'
+import { catalogSourceSlug, hasUrlPlaceholder, relationId } from '../sync/catalogProduct'
 import { findCatalogConfig, syncCatalogCollection, tokenForCatalog } from '../sync/catalogSync'
 import { listBusinesses } from '../utils/metaBusinesses'
 
@@ -175,8 +175,15 @@ export const metaCatalogSyncEndpoint: Endpoint = {
         if (!config.catalogEnabled) {
             return Response.json({ error: 'Turn on Commerce Catalog and choose a catalog first.' }, { status: 400 })
         }
-        if (!config.catalogItemUrlTemplate) {
-            return Response.json({ error: 'Set the item page URL template (it must contain {slug} or {category.slug}) before syncing.' }, { status: 400 })
+        const template = typeof config.catalogItemUrlTemplate === 'string' ? config.catalogItemUrlTemplate.trim() : ''
+        if (!template) {
+            return Response.json({ error: 'Set the item page URL template (it must contain {slug} or {category.slug}) and save, before syncing.' }, { status: 400 })
+        }
+        // The sync reads the saved template: without a placeholder every product would get the same page, or none, and Meta would take none of them.
+        if (!hasUrlPlaceholder(template)) {
+            return Response.json({
+                error: `The saved item page URL template (${template}) has no {slug} or {category.slug}, so no product can get its own link. Add the one your shop's pages use and save, before syncing: ${template.replace(/\/+$/, '')}/{category.slug} when each page is a category and its items are sizes of it, or ${template.replace(/\/+$/, '')}/{slug} when each item has its own page.`,
+            }, { status: 400 })
         }
         const siteId = relationId(config.site)
         if (siteId == null) return Response.json({ error: 'This Meta connection has no site.' }, { status: 400 })

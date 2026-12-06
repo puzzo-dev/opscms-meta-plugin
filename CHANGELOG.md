@@ -1,11 +1,38 @@
 # Changelog
 
+## 0.9.3
+
+### Fixed
+
+- **The buttons in the connect steps did not line up with their fields.** In the Page, catalog, Pixel and WhatsApp steps, a button sat above or below the select or text box beside it. Payload adds a bottom margin to a field and a top and bottom margin to a button, and the row did not remove them. Now the row is as tall as the field, the button has the same height, and neither has the extra margin.
+- **Button labels broke onto a second line.** "Create catalog", "Create New Pixel" and "Use this catalog" shrank when the text box was wide. A button label now stays on one line, and the field is the part that shrinks.
+- **Disconnect said "Disconnecting…" while a Page, catalog, Pixel or number was saving.** The button now shows that text only while it disconnects.
+
+## 0.9.2
+
+### Fixed
+
+- **Fields stayed hidden after connecting with Facebook until the page was reloaded.** The connect steps (Facebook login, Page, catalog, Pixel, WhatsApp number, Set up with Meta) save on the server. The form then got only some of the values, and Payload did not check again which fields to show. Catalog Id, Catalog Source Collection and Catalog Item Url Template stayed hidden on the Commerce Catalog tab, Pixel Id on the Pixel tab, the WhatsApp IDs on the WhatsApp tab, and the Access Token stayed empty. After each step the panel now reads the saved settings and gives them to the form, as a reload would. Payload then shows the fields they switch on. The saved values are not marked as unsaved changes, "Last Modified" is correct, and a field the person is typing in is not changed.
+- **Choosing a Pixel did not save its business.** The Business Manager ID was set only in the form, so it was kept only if the person saved afterwards. Choosing a Pixel now saves the business it was listed under, as choosing a catalog does.
+- **Sync products reported every product skipped when the link template had no placeholder.** A saved item page URL template without `{slug}` or `{category.slug}` gives no product a link. Sync now refuses it and says what to add: `{category.slug}` when each page is a category and its items are sizes of it (Avril Beetails: `https://avrilbeetails.com/adun/{category.slug}`), or `{slug}` when each item has its own page.
+
+### Changed
+
+- The README describes Set up with Meta, sending products to a catalog and the link template, the Pixel's product IDs and IP address, every endpoint, and how a new version reaches production.
+
 ## 0.9.1
 
 ### Fixed
 
 - **The catalogue match rate stayed at 0%.** A Pixel event can carry the products it is about (`contentIds`, up to 50, the catalogue item IDs). They are sent to the Conversions API as `content_ids` with `content_type: "product"`, so Meta can match ViewContent, AddToCart, InitiateCheckout and Purchase to the catalogue.
 - **Server events had no visitor IP address.** The Conversions API copy now carries the visitor's address from Cloudflare's `cf-connecting-ip` header when it is a valid IP, and otherwise from the address the platform reads. This raises Event Match Quality.
+
+## 0.9.0
+
+### Added
+
+- **Set up with Meta (Meta Business Extension) on the Pixel tab.** Meta's own window makes or picks the business and the Pixel, and takes the owner through Meta's terms. The Pixel and Meta's server token are saved for the site. The Conversions API sends with that token first, and with the Page token when there is none. **Manage** opens Meta's window again, and **Remove** takes the setup away. The window returns through the existing `/api/meta-oauth/callback`. Disconnect keeps a Pixel that was set up this way.
+- New fields `fbeExternalBusinessId` and `capiAccessToken` (encrypted). The host needs a migration for the columns `meta_config.fbe_external_business_id` and `meta_config.capi_access_token`.
 
 ## 0.8.3
 

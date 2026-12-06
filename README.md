@@ -10,7 +10,10 @@ It provides:
 - **"Connect to Meta Business" OAuth flow** — the same connector UX as the official Meta for WordPress plugin: authorize once, pick a Facebook Page you manage, its linked Instagram Business account is auto-detected, then select an existing Pixel or create a new one. **Manual credential entry stays fully available side by side** — OAuth is a convenience, not a requirement.
 - **Threads connect flow** — separate from the Facebook/Instagram connector (Threads is its own API/host, see [Connecting Facebook, Instagram, and Threads](#connecting-facebook-instagram-and-threads)), also with manual token entry as a fallback.
 - **Server-Side Conversions API** — a `sendConversionEvent()` helper and a `meta-conversion-event` action registered into the CMS workflow engine, so any Workflow can fire a "Trigger Meta Conversion Event" step (order created → `Purchase`, contact form submitted → `Lead`, etc.).
-- **Commerce Catalog Feed** — `GET /api/meta-catalog/feed?site=<slug>`, a CSV feed generated from whichever collection a site's config designates, for Facebook/Instagram Shop.
+- **Set up with Meta (Meta Business Extension)** — Meta's own window makes or picks the business and Pixel, and gives a server token for the Conversions API.
+- **Commerce Catalog** — sends the site's products to a Meta catalog on save, with a **Sync** button for all of them. `GET /api/meta-catalog/feed?site=<slug>` also serves them as a CSV feed.
+- **WhatsApp Business** — choose the site's number after Facebook login. Message templates are sent to Meta for approval, and Meta's webhook reports the result.
+- **Continue with Facebook** on the platform's login page, for people who already have an account.
 - **Connection Health Check** — verifies the stored access token against the Graph API and records connection status, same UX as `ErpnextConfig`'s auto-fetch.
 
 > [!NOTE]
@@ -59,7 +62,22 @@ npm install opscms-meta-plugin
 pnpm add opscms-meta-plugin
 ```
 
-Same release shape as `opscms-erpnext-plugin`: install the published package by semver. `prepublishOnly` builds `dist/` (gitignored) before `npm publish` uploads the tarball. Version history is in `CHANGELOG.md`.
+Install the published package by semver. `prepublishOnly` builds `dist/` (gitignored) before `npm publish` uploads the tarball. Version history is in `CHANGELOG.md`.
+
+### In OpsCMS
+
+This is a classic plugin: the platform's own migrations make its tables (`meta_config`, `meta_approvals`, the `users.facebook_id` column). A new field or admin component needs a platform release, not only a new package.
+
+To put a new version on production:
+
+1. Publish the package (`npm publish`).
+2. In `payload-cms/package.json`, set `opscms-meta-plugin` to the new version.
+3. Run `pnpm install --lockfile-only`, then `pnpm install --frozen-lockfile`.
+4. When the plugin adds or moves an admin component, run `payload generate:importmap`.
+5. When a field changes, write and register a platform migration.
+6. Deploy the platform.
+
+In development, a super-admin can also update it from the admin (**Plugins → Install & update plugins → Platform plugins**). This needs `PLUGIN_RUNTIME_INSTALL=true`. The platform runs the new copy only when it asks for exactly the same tables and admin screens as the built-in copy. A version that changes a field is refused, because it needs a platform release. The admin update does not work in the production image.
 
 ---
 
@@ -104,13 +122,13 @@ Site owners never see or enter these — the admin UI shows only a masked, read-
 
 ### 3. Create a `Meta Config` in the Payload Admin
 
-Go to **Integrations → Meta Config**:
+Go to **Meta Business Suite → Meta Config**:
 
 - Select the site/tenant.
 - **🔑 Connection tab**: either paste a long-lived Access Token manually, **or** click **Connect to Meta Business** and log in — see [Connecting Facebook, Instagram, and Threads](#connecting-facebook-instagram-and-threads) for the full walkthrough. Either way, save — the plugin verifies the token against the Graph API a couple of seconds later and updates **Connection Status**.
 - Enable and configure only the channel tabs this site needs:
   - **📊 Pixel & Conversions API** — Pixel ID (paste one, or use **Select / Create Pixel**).
-  - **🛍️ Commerce Catalog** — Catalog ID, the Payload collection slug to feed (e.g. `catalogue-items`), and an item URL template.
+  - **🛍️ Commerce Catalog** — pick or create a catalog, set the item page URL template, and sync. See [Commerce Catalog](#commerce-catalog-feed).
   - **💬 WhatsApp Business** — phone number ID + Business Account ID (outbound sending is already live via the host CMS's notification system once these are set — see [Why Not Rebuild WhatsApp?](#why-not-rebuild-whatsapp)).
   - **🧵 Threads** — click **Connect Threads** (its own, separate OAuth flow).
 - Mark **Active** and save.
@@ -141,7 +159,21 @@ Uses the one platform-level Meta App the host passes in (see [Set the encryption
 1. On the `meta-config` document's 🔑 Connection tab, the panel shows a masked, read-only **Platform Meta App** ID confirming it's configured.
 2. Click **Connect to Meta Business** — you'll be redirected to Meta's OAuth consent screen requesting `business_management`, `pages_show_list`, `pages_read_engagement`, `pages_manage_metadata`, `instagram_basic`, `ads_management`, `catalog_management`, and `whatsapp_business_management` (trim the scope list in `metaOAuth.ts` if your App's review doesn't cover all of them — Meta simply omits ungranted permissions from the resulting token rather than failing the whole flow).
 3. After consenting, you land back on the `meta-config` edit page. Click **Load My Pages**, pick the Facebook Page this site should use, then **Use This Page** — the linked Instagram Business account (if any) is detected automatically. The panel then shows a summary of what's connected: Business Manager ID, Facebook Page (name + ID), and Instagram handle.
-4. On the **📊 Pixel & Conversions API** tab, enter a **Business Manager ID** (found in Meta Business Settings) on the Connection tab first, then use **Load Existing Pixels** to pick one, or **Create New Pixel** to make a fresh one scoped to that Business Manager.
+4. On the **📊 Pixel & Conversions API** tab, use **Load Existing Pixels** to pick one, or **Create New Pixel** to make one in the connected business. Choosing a Pixel saves the Business Manager ID it was listed under.
+
+Each step of the panel saves on the server. After a step, the panel reads the saved settings and gives them to the open form, as a reload would. The fields they switch on (Pixel ID, the catalog fields, the WhatsApp IDs) show at once. They are not marked as unsaved changes, and a field the person is typing in is not changed.
+
+### Option C — Set up with Meta (Meta Business Extension)
+
+On the **📊 Pixel & Conversions API** tab, click **Set up with Meta**. Meta's own window opens:
+
+1. It makes or picks the business and the Pixel.
+2. It takes the owner through Meta's terms.
+3. It returns through `/api/meta-oauth/callback`.
+
+The plugin saves the Pixel and Meta's server token (`capiAccessToken`, encrypted) for the site. The Conversions API sends with this token first, and with the Page token when there is none. **Manage in Meta** opens Meta's window again. **Remove** takes the setup away, and Meta no longer sends the site's events. **Disconnect** on the Connection tab keeps a Pixel that was set up this way.
+
+Meta must approve the platform's app for this window first (App Review, then Meta's allow list). Until then, connect with Option B and pick the Pixel by hand.
 
 ### Connecting Threads
 
@@ -182,12 +214,12 @@ One document per site. `appId`/`appSecret` are **not** fields here — they're t
 | Tab | Fields | Notes |
 |---|---|---|
 | 🔑 Connection | `accessToken` (encrypted, required), `businessManagerId`, `connectionStatus` (read-only), `authMethod` (read-only, informational), masked **Platform Meta App** readout, **Connect to Meta Business** button, `facebookPageId`/`facebookPageName`/`instagramBusinessAccountId`/`instagramUsername` (read-only, set by Connect, shown as a connected-account summary), `oauthUserAccessToken` (hidden, encrypted, internal) | `connectionStatus` updates ~2 seconds after save via a background Graph API `/me` check. See [Connecting Facebook, Instagram, and Threads](#connecting-facebook-instagram-and-threads). |
-| 📊 Pixel & Conversions API | `pixelEnabled`, `pixelId`, **Select / Create Pixel** button | Enables `sendConversionEvent()` / the `meta-conversion-event` workflow action for this site. |
-| 🛍️ Commerce Catalog | `catalogEnabled`, `catalogId`, `catalogSourceCollection`, `catalogItemUrlTemplate` | Enables `GET /api/meta-catalog/feed?site=<slug>`. |
+| 📊 Pixel & Conversions API | `pixelEnabled`, `pixelId`, **Select / Create Pixel** panel, **Set up with Meta** panel, `fbeExternalBusinessId` (read-only), `capiAccessToken` (hidden, encrypted) | Enables `sendConversionEvent()` / the `meta-conversion-event` workflow action for this site. |
+| 🛍️ Commerce Catalog | `catalogEnabled`, `catalogId` (both set by choosing a catalog), `catalogSourceCollection` (default `catalogue-items`), `catalogItemUrlTemplate`, **Sync** panel | Sends products to the Meta catalog, and enables `GET /api/meta-catalog/feed?site=<slug>`. |
 | 💬 WhatsApp Business | `whatsappEnabled`, `whatsappPhoneNumberId`, `whatsappBusinessAccountId` | Populates the host CMS's existing `lib/whatsapp.ts` `metaCloud` provider — no plugin code needed for outbound sending. |
 | 🧵 Threads | `threadsEnabled`, **Connect Threads** button, `threadsUserId`/`threadsUsername` (read-only, set by Connect), `threadsAccessToken` (hidden, encrypted) | Independent OAuth flow — see [Connecting Facebook, Instagram, and Threads](#connecting-facebook-instagram-and-threads). |
 
-Credentials (`accessToken`, `oauthUserAccessToken`, `threadsAccessToken`) are AES-256-GCM encrypted at rest and masked in the admin UI (`••••1234`) for any authenticated non-internal request — the same pattern `ErpnextConfig` uses for `apiKey`/`apiSecret`. the app secret never touches the database at all — it's read from the environment on each OAuth request.
+Credentials (`accessToken`, `oauthUserAccessToken`, `capiAccessToken`, `threadsAccessToken`) are AES-256-GCM encrypted at rest and masked in the admin UI (`••••1234`) for any authenticated non-internal request — the same pattern `ErpnextConfig` uses for `apiKey`/`apiSecret`. The app secret is not a field of this collection. The host passes it in with `metaPlugin({ app })`.
 
 ---
 
@@ -219,7 +251,10 @@ A host makes the Pixel appear on a site with two options of `metaPlugin({ host }
 | `isSiteOrigin(payload, siteSlug, origin)` | Whether an `Origin` is one of the site's own addresses. |
 | `rateLimit` | The per-visitor limit and the visitor's address. |
 
-`serverUrl` is `<PAYLOAD_PUBLIC_SERVER_URL>/api/meta-events?site=<slug>`. The storefront loads the Pixel (after the visitor allows marketing cookies), fires each event with an `eventID`, and posts the same event to `serverUrl` as a plain-text JSON body (`eventName`, `eventId`, `url`, and optionally `fbp`, `fbc`, `value`, `currency`).
+`serverUrl` is `<PAYLOAD_PUBLIC_SERVER_URL>/api/meta-events?site=<slug>`. The storefront loads the Pixel (after the visitor allows marketing cookies), fires each event with an `eventID`, and posts the same event to `serverUrl` as a plain-text JSON body (`eventName`, `eventId`, `url`, and optionally `fbp`, `fbc`, `value`, `currency`, `contentIds`).
+
+- `contentIds` (up to 50) are the catalogue item IDs the event is about. The server copy sends them as `content_ids` with `content_type: "product"`, so Meta can match ViewContent, AddToCart, InitiateCheckout and Purchase to the catalog.
+- The server copy carries the visitor's IP address. It comes from Cloudflare's `cf-connecting-ip` header when that is a valid address, and otherwise from the address the host reads. This raises Event Match Quality.
 
 `ConversionEventInput.userData` accepts pre-hashed `emailHash`/`phoneHash` (SHA-256, caller hashes before calling — never pass raw PII here) for better event match quality. The workflow step below does this hashing for you from plain `email`/`phone` step fields.
 
@@ -234,6 +269,27 @@ Earlier, Meta Conversions API had a second, unrelated implementation: the host C
 ---
 
 ## Commerce Catalog Feed
+
+### Sending products to a Meta catalog
+
+On the **🛍️ Commerce Catalog** tab:
+
+1. Click **Load catalogs from my Facebook**. Pick a catalog, or create one.
+2. Set **Catalog Item Url Template** to the address of an item's page on the live site, and save.
+3. Click **Sync commerce products now** to send every product.
+
+After this first sync, saving a `catalogue-items` document sends it to Meta. Deleting one removes it from the catalog. A draft is not sent.
+
+The template must contain a placeholder, because Meta refuses an item with no link:
+
+| Placeholder | Filled with | Use it when | Example |
+|---|---|---|---|
+| `{slug}` | The item's slug, or its number when it has none | Each item has its own page | `https://thatofadagirl.com/menu/{slug}` |
+| `{category.slug}` | The slug of the item's category | Each page is a category, and its items are sizes of it | `https://avrilbeetails.com/adun/{category.slug}` |
+
+An item whose `{category.slug}` cannot be filled is left out. Sync refuses an empty template, or one with no placeholder, and says what to add.
+
+### The public CSV feed
 
 `GET /api/meta-catalog/feed?site=<slug>` — public, unauthenticated (Meta's Commerce Manager crawler doesn't send custom auth headers), site-scoped.
 
@@ -253,17 +309,34 @@ Items missing a `title` or `price` are skipped rather than emitted as invalid ro
 
 ## Endpoints
 
-All `/meta-oauth/*` and `/threads-oauth/start` endpoints require an authenticated `admin`/`super-admin` session. The two `*-oauth/callback` endpoints are hit by Meta's/Threads' redirect (not called directly) and verify the signed `state` param instead.
+The admin endpoints (`/meta-oauth/*`, `/meta-fbe/*`, `/meta-catalog/*` except the feed, `/meta-whatsapp/*`, `/threads-oauth/start`) require an authenticated `admin`/`super-admin` session. The `*-oauth/callback` endpoints are hit by Meta's or Threads' redirect (not called directly) and verify the signed `state` param instead.
 
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET`  | `/api/meta-catalog/feed?site=<slug>` | Public, unauthenticated. Commerce Catalog CSV feed. |
+| `GET`  | `/api/meta-catalog/catalogs` | Lists the catalogs the connected Facebook account can use. |
+| `POST` | `/api/meta-catalog/create` | Creates a catalog in the connected business. |
+| `POST` | `/api/meta-catalog/select` | Saves the chosen catalog for the site. |
+| `POST` | `/api/meta-catalog/sync` | Sends every product of the site to the catalog. |
+| `POST` | `/api/meta-events?site=<slug>` | Public. The server copy of a Pixel event (see [The site's Pixel](#the-sites-pixel)). |
+| `GET`  | `/api/meta-oauth/app-info` | The masked platform App ID. |
 | `GET`  | `/api/meta-oauth/start?configId=<id>` | Redirects to Meta's OAuth2 authorize screen. |
-| `GET`  | `/api/meta-oauth/callback` | Facebook/Instagram OAuth2 callback — exchanges the code, stores the long-lived user token. |
+| `GET`  | `/api/meta-oauth/callback` | Facebook/Instagram OAuth2 callback, also the return of Set up with Meta. Stores the long-lived user token. |
+| `GET`  | `/api/meta-oauth/me` | The connected Facebook account. |
+| `POST` | `/api/meta-oauth/disconnect` | Removes the Facebook connection. Keeps a Pixel set up with Meta. |
 | `GET`  | `/api/meta-oauth/pages?configId=<id>` | Lists Facebook Pages reachable by the connected account. |
 | `POST` | `/api/meta-oauth/select-page` | Body `{ configId, pageId }` — fetches that Page's token + linked Instagram account, stores both. |
-| `GET`  | `/api/meta-oauth/pixels?configId=<id>` | Lists Pixels owned by the configured Business Manager. |
-| `POST` | `/api/meta-oauth/pixels` | Body `{ configId, name }` — creates a new Pixel scoped to the Business Manager. |
+| `GET`  | `/api/meta-oauth/pixels?configId=<id>` | Lists the Pixels the connected account can use. |
+| `POST` | `/api/meta-oauth/pixels` | Body `{ configId, name }` — creates a new Pixel in the business. |
+| `POST` | `/api/meta-oauth/select-pixel` | Saves the chosen Pixel and the business it was listed under. |
+| `GET`  | `/api/meta-fbe/start` | Opens Set up with Meta (Meta Business Extension). |
+| `GET`  | `/api/meta-fbe/manage` | Opens Meta's window for an existing setup. |
+| `POST` | `/api/meta-fbe/uninstall` | Removes the Set up with Meta setup. |
+| `GET`  | `/api/meta-whatsapp/numbers` | Lists the WhatsApp numbers of the connected business. |
+| `POST` | `/api/meta-whatsapp/select` | Saves the chosen number and subscribes its business account to the app. |
+| `GET`, `POST` | `/api/meta-webhook` | Meta's webhook: the verify handshake, then signed deliveries. |
+| `GET`  | `/api/meta-login/status`, `/start`, `/callback` | Continue with Facebook on the platform's login page. |
+| `POST` | `/api/meta-login/unlink` | A signed-in person disconnects their own Facebook account. |
 | `GET`  | `/api/threads-oauth/start?configId=<id>` | Redirects to Threads' OAuth2 authorize screen. |
 | `GET`  | `/api/threads-oauth/callback` | Threads OAuth2 callback — exchanges the code, stores the long-lived Threads token + profile. |
 
@@ -282,7 +355,7 @@ The one real gap: Meta's WhatsApp Cloud API webhook subscription requires a `GET
 
 ## Security
 
-- Credentials (`accessToken`) are AES-256-GCM encrypted at rest (`META_ENCRYPTION_KEY`), masked in the admin UI, and only decrypted server-side when actually needed (e.g. `getMetaCredentials()`, the connection-health check). the app secret is never stored in the database at all — it's read from the environment only, on each OAuth request.
+- Credentials (`accessToken`) are AES-256-GCM encrypted at rest (`META_ENCRYPTION_KEY`), masked in the admin UI, and only decrypted server-side when actually needed (e.g. `getMetaCredentials()`, the connection-health check). The app secret is not a field of `meta-config`. The host passes it in with `metaPlugin({ app })`.
 - `accessToken` is only writable by `admin`/`super-admin` roles (`adminOrAboveField` field-level access) — editors can see the masked config but can't rotate credentials or repoint a connection.
 - `getMetaCredentials()` never falls back across sites — a lookup for one site's slug will never return another tenant's credentials, even on a partial/missing config.
 - The Commerce Catalog feed is intentionally public (Meta's crawler needs unauthenticated access) but strictly site-scoped — it can never return another site's data, and only returns docs that already belong to the requested site.
@@ -295,7 +368,7 @@ The one real gap: Meta's WhatsApp Cloud API webhook subscription requires a `GET
 ## What's Not Built Yet
 
 - **WhatsApp webhook verify-token handshake** — belongs on the host CMS's `Webhooks` collection/`webhookReceiver.ts`, not this plugin (see [Why Not Rebuild WhatsApp?](#why-not-rebuild-whatsapp)).
-- **Not live in production** — see the warning at the top of this README. A real Meta App exists and is being tested end-to-end in dev, but it's still in Development mode pending App Review/Live mode, so it's held out of production deploys until that clears (real customers can't complete OAuth against a Development-mode App regardless of what's deployed).
+- **App Review** — the plugin runs on production, but Meta grants the scopes and Set up with Meta to real site owners only after App Review. See the warning at the top of this README.
 
 See `payload-cms/docs/future-features.md` in the host monorepo for the full, up-to-date plan and status.
 

@@ -1,8 +1,9 @@
 'use client'
 
 import React, { useState } from 'react'
-import { useDocumentInfo, useForm, TextInput } from '@payloadcms/ui'
+import { useDocumentInfo, TextInput } from '@payloadcms/ui'
 import { FieldWrapper, LoadingState, EmptyState, ErrorState, ConnectButton, StyledSelect, readJson } from '../shared'
+import { readSavedConfig, useShowSavedDocument } from '../savedDocument'
 
 interface PixelOption {
     id: string
@@ -18,7 +19,7 @@ interface PixelOption {
  */
 export const MetaPixelSelectField: React.FC = () => {
     const { id } = useDocumentInfo()
-    const { dispatchFields } = useForm()
+    const showSaved = useShowSavedDocument()
     const [pixels, setPixels] = useState<PixelOption[] | null>(null)
     const [loading, setLoading] = useState(false)
     const [selectedPixelId, setSelectedPixelId] = useState('')
@@ -57,15 +58,13 @@ export const MetaPixelSelectField: React.FC = () => {
         fetch('/api/meta-oauth/select-pixel', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ configId: id, pixelId: selectedPixelId }),
+            body: JSON.stringify({ configId: id, pixelId: selectedPixelId, businessId: chosen?.businessId }),
         })
             .then(readJson)
             .then((data) => {
                 if (data.error) { setError(data.error); return }
-                dispatchFields({ type: 'UPDATE', path: 'pixelEnabled', value: true })
-                dispatchFields({ type: 'UPDATE', path: 'pixelId', value: data.pixelId })
-                if (chosen?.businessId) dispatchFields({ type: 'UPDATE', path: 'businessManagerId', value: chosen.businessId })
                 setSavedMessage(`Saved Pixel "${chosen?.name || data.name}" (${data.pixelId}) for this site.`)
+                void readSavedConfig(id).then(showSaved)
             })
             .catch(() => setError('Failed to save the Pixel'))
     }
@@ -83,11 +82,9 @@ export const MetaPixelSelectField: React.FC = () => {
             .then(readJson)
             .then((data) => {
                 if (data.error) { setError(data.error); return }
-                dispatchFields({ type: 'UPDATE', path: 'pixelEnabled', value: true })
-                dispatchFields({ type: 'UPDATE', path: 'pixelId', value: data.pixelId })
-                if (data.businessId) dispatchFields({ type: 'UPDATE', path: 'businessManagerId', value: data.businessId })
                 setSavedMessage(`Created and saved Pixel "${newPixelName}" (${data.pixelId}).`)
                 setNewPixelName('')
+                void readSavedConfig(id).then(showSaved)
             })
             .catch(() => setError('Failed to create Pixel'))
             .finally(() => setCreating(false))
@@ -107,7 +104,7 @@ export const MetaPixelSelectField: React.FC = () => {
                     {loading ? (
                         <LoadingState message="Loading Pixels…" />
                     ) : pixels.length > 0 ? (
-                        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', marginBottom: '1rem' }}>
+                        <div className="opscms-meta-row" style={{ marginBottom: '1rem' }}>
                             <div style={{ flex: 1 }}>
                                 <StyledSelect
                                     path="metaPixelSelectPanel_pixelSelect"
@@ -125,7 +122,7 @@ export const MetaPixelSelectField: React.FC = () => {
                         <EmptyState message="No existing Pixels found for this Business Manager." />
                     )}
 
-                    <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end' }}>
+                    <div className="opscms-meta-row">
                         <div style={{ flex: 1 }}>
                             <TextInput
                                 path="metaPixelSelectPanel_newPixelName"
