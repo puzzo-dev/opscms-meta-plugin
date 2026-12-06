@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4
+
+### Changed
+
+- **The Facebook login no longer asks for `pages_manage_metadata`.** Nothing in the plugin changes a Page: it lists the Pages, and reads the Instagram account linked to the chosen Page. Meta grants `pages_manage_metadata` for changes such as subscribing a Page to webhooks, so Meta's permission screen asked for more than the plugin uses. The plugin's webhook is on the WhatsApp business account and needs `whatsapp_business_management`. A connection made with 0.9.3 or earlier keeps working.
+
 ## 0.9.3
 
 ### Fixed

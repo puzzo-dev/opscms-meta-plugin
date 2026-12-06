@@ -16,7 +16,7 @@ import { unsubscribeWabaFromApp } from '../utils/wabaSubscription'
  * its linked Instagram Business account, then select or create a Pixel.
  *
  * Scopes requested: business_management, pages_show_list, pages_read_engagement,
- * pages_manage_metadata, instagram_basic, ads_management, catalog_management,
+ * instagram_basic, ads_management, catalog_management,
  * whatsapp_business_management, whatsapp_business_messaging. Trim this list if a deployment's Meta App
  * review doesn't cover all of them — Meta will simply omit ungranted
  * permissions from the resulting token rather than failing the whole flow.
@@ -34,7 +34,6 @@ const OAUTH_SCOPES = [
     'business_management',
     'pages_show_list',
     'pages_read_engagement',
-    'pages_manage_metadata',
     'instagram_basic',
     'ads_management',
     'catalog_management',
