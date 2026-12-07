@@ -6,8 +6,8 @@ import { metaOAuthSelectPixelEndpoint } from '../../src/endpoints/metaOAuth.js'
 
 /**
  * The Meta panel's steps save on the server, and the open form is then shown what was saved. So what a step decides is saved by the step itself: choosing a Pixel
- * saves the business it was listed under, as choosing a catalog does. And syncing products refuses, with the reason, a saved link template that would give no
- * product a link, instead of reporting every product skipped.
+ * saves the business it was listed under, as choosing a catalog does. And syncing products refuses, with the reason, a site with no website address to make
+ * product links from, instead of reporting every product skipped.
  */
 
 const ADMIN = { id: 1, role: 'super-admin' }
@@ -23,7 +23,7 @@ function fakePayload(config: Record<string, unknown>) {
             if (String(id) !== String(config.id)) throw new Error('not found')
             return { ...config }
         },
-        find: async () => ({ totalDocs: 0, docs: [] }),
+        find: async ({ collection }: { collection: string }) => (collection === 'meta-config' ? { totalDocs: 1, docs: [{ ...config }] } : { totalDocs: 0, docs: [] }),
         update: async ({ data }: { data: Record<string, unknown> }) => {
             updates.push(data)
             return { ...config, ...data }
@@ -67,25 +67,14 @@ describe('choosing a Pixel', () => {
 })
 
 describe('syncing products', () => {
-    const config = (template: unknown) => ({ id: 5, site: 9, catalogEnabled: true, catalogId: '2329669374466142', accessToken: 'page-token', catalogItemUrlTemplate: template })
+    const config = { id: 5, site: 9, isActive: true, catalogEnabled: true, catalogId: '2329669374466142', accessToken: 'page-token' }
 
-    it('refuses a saved link template with no {slug} or {category.slug}, saying so, and asks Meta nothing', async () => {
+    it('refuses a site with no website address, saying what to add, and asks Meta nothing', async () => {
         const asked = stubPixel()
-        const { payload } = fakePayload(config('https://avrilbeetails.com/adun'))
+        const { payload } = fakePayload(config)
         const res = await metaCatalogSyncEndpoint.handler(post(payload, { configId: '5' }))
         assert.equal(res.status, 400)
-        const body = (await res.json()) as { error: string }
-        assert.match(body.error, /\(https:\/\/avrilbeetails\.com\/adun\) has no \{slug\} or \{category\.slug\}/)
-        assert.match(body.error, /https:\/\/avrilbeetails\.com\/adun\/\{category\.slug\} when each page is a category/)
-        assert.match(body.error, /https:\/\/avrilbeetails\.com\/adun\/\{slug\} when each item has its own page/)
+        assert.match(((await res.json()) as { error: string }).error, /no website address.*Add the Website URL/s)
         assert.equal(asked.length, 0)
-    })
-
-    it('refuses an empty one, asking for it to be set and saved', async () => {
-        stubPixel()
-        const { payload } = fakePayload(config('  '))
-        const res = await metaCatalogSyncEndpoint.handler(post(payload, { configId: '5' }))
-        assert.equal(res.status, 400)
-        assert.match(((await res.json()) as { error: string }).error, /Set the item page URL template .* and save/)
     })
 })

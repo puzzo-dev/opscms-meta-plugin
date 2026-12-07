@@ -28,11 +28,10 @@ describe('clearedMetaUserConnection', () => {
         assert.equal(cleared.connectionStatus, 'disconnected')
     })
 
-    it('does not touch the site row or the shop URL template', () => {
+    it('does not touch the site row, its label or the source collection of the catalog', () => {
         const cleared = clearedMetaUserConnection()
         assert.equal('site' in cleared, false)
         assert.equal('label' in cleared, false)
-        assert.equal('catalogItemUrlTemplate' in cleared, false)
         assert.equal('catalogSourceCollection' in cleared, false)
         assert.equal('threadsAccessToken' in cleared, false)
     })

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, it } from 'node:test'
 
 import type { Payload, PayloadRequest } from 'payload'
 
-import { itemLink } from '../../src/sync/catalogProduct.js'
 import { syncCatalogCollection, syncCatalogDoc } from '../../src/sync/catalogSync.js'
 
 const realFetch = globalThis.fetch
@@ -39,13 +38,16 @@ beforeEach(() => {
 })
 afterEach(() => { globalThis.fetch = realFetch })
 
-const config = { id: 1, site: 1, isActive: true, catalogEnabled: true, catalogId: 'CAT', catalogItemUrlTemplate: 'https://shop.example/adun/{category.slug}', accessToken: 'token' }
+const config = { id: 1, site: 1, isActive: true, catalogEnabled: true, catalogId: 'CAT', accessToken: 'token' }
 const item = { id: 90, site: 1, title: 'Berry Blast · 250ml · Alcoholic', price: 10000, bundle_id: 7, bundle_variant: 'v250', bundle_slug: 'berry-blast', category: null }
 const bundleReads: unknown[] = []
+let websiteUrl = 'https://shop.example'
+const warned: string[] = []
 const payload = {
-    logger: { info() {}, warn() {}, error() {} },
+    logger: { info() {}, warn: (message: string) => void warned.push(message), error() {} },
     find: async ({ collection, req }: { collection: string; req?: unknown }) => {
         if (collection === 'meta-config') return { docs: [config] }
+        if (collection === 'sites') return { docs: [{ id: 1, siteIdentity: { websiteUrl } }] }
         if (collection === 'product-bundles') {
             bundleReads.push(req)
             return { docs: [{ id: 7, variants: [{ id: 'v350', products: [{ product: 13 }] }, { id: 'v250', products: [{ product: 11 }, { product: { id: 12 } }] }] }] }
@@ -60,7 +62,7 @@ describe("a bundle's product set", () => {
         const req = {} as PayloadRequest
         await syncCatalogDoc(payload, item, 'UPDATE', 'catalogue-items', req)
         const batch = JSON.parse(calls.find((call) => call.path.endsWith('/items_batch'))!.params.requests)
-        assert.equal(batch[0].data.link, 'https://shop.example/adun/berry-blast')
+        assert.equal(batch[0].data.link, 'https://shop.example/item/90')
         assert.deepEqual(setWrites().map((call) => [call.method, call.path]), [['POST', '/CAT/product_sets']])
         const made = setWrites()[0].params
         assert.equal(made.name, 'Berry Blast · 250ml · Alcoholic')
@@ -101,7 +103,7 @@ describe("a bundle's product set", () => {
     })
 
     it('is made by the Sync button too, which says when Meta refuses one', async () => {
-        const ready = { id: 1, catalogId: 'CAT', sourceCollection: 'catalogue-items', urlTemplate: config.catalogItemUrlTemplate, token: 'token' }
+        const ready = { id: 1, catalogId: 'CAT', sourceCollection: 'catalogue-items', website: 'https://shop.example', token: 'token' }
         const first = await syncCatalogCollection(payload, ready, 1)
         assert.deepEqual([first.synced, first.errors, setWrites().length], [2, [], 1])
         refuseSets = 'Product set with the same filters already exists'
@@ -110,13 +112,18 @@ describe("a bundle's product set", () => {
     })
 })
 
-describe("a bundle's page address", () => {
-    const template = 'https://shop.example/adun/{category.slug}'
-    it('comes from its name, since it has no category', () => {
-        assert.equal(itemLink({ id: 1, bundle_slug: 'citrus-crunch', category: null }, template), 'https://shop.example/adun/citrus-crunch')
-    })
-    it('is never guessed for an ordinary item with no category, or one whose category has no slug', () => {
-        assert.equal(itemLink({ id: 1, category: null }, template), null)
-        assert.equal(itemLink({ id: 1, category: { name: 'x' }, bundle_slug: 'y' }, template), null)
+describe('a shop with no website address', () => {
+    it('sends no product on a save and says why, and can still take one out of the catalog', async () => {
+        websiteUrl = ''
+        try {
+            warned.length = 0
+            await syncCatalogDoc(payload, item, 'UPDATE', 'catalogue-items')
+            assert.equal(calls.length, 0)
+            assert.match(warned.join(' '), /catalogue-items 90 was not sent: This site has no website address/)
+            await syncCatalogDoc(payload, item, 'DELETE', 'catalogue-items')
+            assert.ok(calls.some((call) => call.path.endsWith('/items_batch')))
+        } finally {
+            websiteUrl = 'https://shop.example'
+        }
     })
 })

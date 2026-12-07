@@ -58,7 +58,7 @@ export const MetaCatalogSyncField: React.FC = () => {
             .then((data) => {
                 if (data.error) { setError(data.error); return }
                 void readSavedConfig(id).then(showSaved)
-                setMessage(`This site will sync commerce products to “${catalog.name}”. Save the document after you set the product link template.`)
+                setMessage(`This site will sync commerce products to “${catalog.name}”.`)
             })
             .catch(() => setError('Failed to save the catalog'))
             .finally(() => setSyncing(false))
@@ -78,7 +78,7 @@ export const MetaCatalogSyncField: React.FC = () => {
             .then((data) => {
                 if (data.error) { setError(data.error); return }
                 const problems = Array.isArray(data.errors) && data.errors.length ? ` ${data.errors[0]}` : ''
-                setMessage(`Sent ${data.synced} product${data.synced === 1 ? '' : 's'} to Meta. ${data.skipped} skipped (no title, price, or link).${problems}`)
+                setMessage(`Sent ${data.synced} product${data.synced === 1 ? '' : 's'} to Meta. ${data.skipped} skipped (no title or price).${problems}`)
             })
             .catch(() => setError('Product sync failed'))
             .finally(() => setSyncing(false))
@@ -95,7 +95,7 @@ export const MetaCatalogSyncField: React.FC = () => {
     return (
         <FieldWrapper path="metaCatalogSyncPanel" label="Sync products">
             <p style={{ fontSize: '0.8125rem', lineHeight: 1.45, marginTop: 0 }}>
-                Uses the Facebook login that connected this site. Commerce catalogue items are sent to the chosen catalog when they are saved, and when you sync the whole catalogue here.
+                Uses the Facebook login that connected this site. Commerce catalogue items are sent to the chosen catalog when they are saved, and when you sync the whole catalogue here. Each product links to its page on this site's Website URL.
             </p>
             {error && <ErrorState message={error} />}
             {message && <SuccessState message={message} />}

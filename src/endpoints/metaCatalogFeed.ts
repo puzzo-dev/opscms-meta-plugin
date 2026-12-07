@@ -1,5 +1,5 @@
 import type { Endpoint } from 'payload'
-import { itemLink } from '../sync/catalogProduct'
+import { NO_WEBSITE_ADDRESS, itemLink, websiteBase } from '../sync/catalogProduct'
 import { currencyOfShop } from '../sync/shopCurrency'
 import { asCollectionSlug } from '../types'
 
@@ -85,12 +85,12 @@ export const metaCatalogFeedEndpoint: Endpoint = {
         }
         const config = configs.docs[0] as Record<string, unknown>
         const sourceCollection = config.catalogSourceCollection as string | undefined
-        const urlTemplate = config.catalogItemUrlTemplate as string | undefined
+        const website = websiteBase(sites.docs[0])
         if (!sourceCollection) {
             return Response.json({ error: 'catalogSourceCollection not configured for this site' }, { status: 400 })
         }
-        if (!urlTemplate) {
-            return Response.json({ error: 'catalogItemUrlTemplate not configured for this site' }, { status: 400 })
+        if (!website) {
+            return Response.json({ error: NO_WEBSITE_ADDRESS }, { status: 400 })
         }
 
         const serverUrl = (process.env.PAYLOAD_PUBLIC_SERVER_URL || '').replace(/\/+$/, '')
@@ -121,11 +121,11 @@ export const metaCatalogFeedEndpoint: Endpoint = {
             const description = rawDescription ? stripHtml(String(rawDescription)).slice(0, 5000) : ''
             const price = firstDefined(item.price, item.price_from, item.priceFrom)
             const available = item.available === undefined ? true : Boolean(item.available)
-            const link = itemLink(item, urlTemplate)
+            const link = itemLink(item, website)
             const image = firstDefined(item.image, item.featuredImage, item.photo)
             const imageLink = resolveImageUrl(image, serverUrl)
 
-            if (!title || price === undefined || !link) continue // Meta requires all three — skip incomplete items rather than emit an invalid row.
+            if (!title || price === undefined) continue // Meta requires both — skip incomplete items rather than emit an invalid row.
 
             rows.push([
                 csvEscape(id),

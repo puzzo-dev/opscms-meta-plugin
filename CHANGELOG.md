@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- **Product links are made by the plugin.** Every product links to `<Website URL>/item/<number>`. The **Catalog Item Url Template** setting is gone.
+- **Before you update:** the shop's website must answer `/item/<number>`, and the site must have its Website URL. After the update, press **Sync commerce products now** once, so that Meta takes the new links.
+- The database column of the old setting stays, unused, until the plugin carries its own database changes.
+
 ## 0.11.1
 
 - **Trigger Meta Conversion Event takes the currency by itself.** Left empty, the step's Currency box means the order's currency, else the shop's. It is no longer filled with `NGN`. A box that was filled that way still says `NGN` until the platform clears it.

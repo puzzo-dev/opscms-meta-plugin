@@ -3,11 +3,13 @@ import { decryptCredential } from '../utils/metaCrypto'
 import { graphPost } from '../utils/metaGraphClient'
 import { asCollectionSlug } from '../types'
 import {
+    NO_WEBSITE_ADDRESS,
     catalogSourceSlug,
     deleteRequest,
     relationId,
     toCatalogItem,
     updateRequest,
+    websiteBase,
     type CatalogBatchRequest,
 } from './catalogProduct'
 import { deleteBundleSet, saveBundleSet } from './productSets'
@@ -26,7 +28,8 @@ interface CatalogConfig {
     id: string | number
     catalogId: string
     sourceCollection: string
-    urlTemplate: string
+    /** The site's public address, which product links are made from. Without it nothing can be sent, but a product can still be taken out of the catalog. */
+    website: string | null
     token: string
     brand?: string
 }
@@ -66,14 +69,14 @@ export async function findCatalogConfig(
     const config = configs.docs[0] as Record<string, unknown> | undefined
     if (!config) return null
     const catalogId = typeof config.catalogId === 'string' ? config.catalogId.trim() : ''
-    const urlTemplate = typeof config.catalogItemUrlTemplate === 'string' ? config.catalogItemUrlTemplate.trim() : ''
     const token = tokenForCatalog(config)
-    if (!catalogId || !urlTemplate || !token) return null
+    if (!catalogId || !token) return null
+    const site = await payload.find({ collection: asCollectionSlug('sites'), where: { id: { equals: siteId } }, limit: 1, depth: 0, overrideAccess: true })
     return {
         id: config.id as string | number,
         catalogId,
         sourceCollection: catalogSourceSlug(config.catalogSourceCollection),
-        urlTemplate,
+        website: websiteBase(site.docs[0]),
         token,
         brand: typeof config.facebookPageName === 'string' ? config.facebookPageName : undefined,
     }
@@ -102,22 +105,6 @@ export async function pushBatch(
     return messages.length ? messages.join('; ') : null
 }
 
-/**
- * A save hands the sync the item as it was saved, where its category is only an id. A template with `{category.slug}` needs the category as a document, so it is read here
- * (the full sync reads items one level deep and has it already).
- */
-export async function withCategoryRead(payload: Payload, doc: Record<string, unknown>, template: string): Promise<Record<string, unknown>> {
-    if (!template.includes('{category.slug}')) return doc
-    const category = doc.category
-    if (category == null || typeof category === 'object') return doc
-    try {
-        const read = await payload.findByID({ collection: asCollectionSlug('catalogue-categories'), id: category as string | number, depth: 0, overrideAccess: true })
-        return { ...doc, category: read }
-    } catch {
-        return doc
-    }
-}
-
 export async function syncCatalogDoc(
     payload: Payload,
     doc: Record<string, unknown>,
@@ -131,19 +118,17 @@ export async function syncCatalogDoc(
     if (!config || config.sourceCollection !== collectionSlug) return
 
     const serverUrl = (process.env.PAYLOAD_PUBLIC_SERVER_URL || '').replace(/\/+$/, '')
-    const readDoc = method === 'DELETE' ? doc : await withCategoryRead(payload, doc, config.urlTemplate)
     const currency = method === 'DELETE' ? undefined : await currencyOfShop(payload, siteId)
-    const request = method === 'DELETE'
-        ? deleteRequest(String(doc.id))
-        : (() => {
-            const item = toCatalogItem(readDoc, {
-                urlTemplate: config.urlTemplate,
-                serverUrl,
-                currency,
-                brand: config.brand,
-            })
-            return item ? updateRequest(item) : null
-        })()
+    let request: CatalogBatchRequest | null = null
+    if (method === 'DELETE') {
+        request = deleteRequest(String(doc.id))
+    } else if (!config.website) {
+        payload.logger.warn(`[MetaCatalog] ${collectionSlug} ${doc.id} was not sent: ${NO_WEBSITE_ADDRESS}`)
+        return
+    } else {
+        const item = toCatalogItem(doc, { website: config.website, serverUrl, currency, brand: config.brand })
+        if (item) request = updateRequest(item)
+    }
     const error = request ? await pushBatch(config.catalogId, config.token, [request]) : null
     if (error) {
         payload.logger.warn(`[MetaCatalog] ${method} ${collectionSlug} ${doc.id} failed: ${error}`)
@@ -158,7 +143,7 @@ export async function syncCatalogDoc(
 
 export async function syncCatalogCollection(
     payload: Payload,
-    config: CatalogConfig,
+    config: CatalogConfig & { website: string },
     siteId: string | number,
 ): Promise<CatalogSyncResult> {
     const result: CatalogSyncResult = { synced: 0, skipped: 0, errors: [] }
@@ -178,7 +163,7 @@ export async function syncCatalogCollection(
         const requests: CatalogBatchRequest[] = []
         for (const doc of found.docs as Array<Record<string, unknown>>) {
             const item = toCatalogItem(doc, {
-                urlTemplate: config.urlTemplate,
+                website: config.website,
                 serverUrl,
                 currency,
                 brand: config.brand,

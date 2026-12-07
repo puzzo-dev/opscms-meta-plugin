@@ -128,7 +128,7 @@ Go to **Meta Business Suite → Meta Config**:
 - **🔑 Connection tab**: either paste a long-lived Access Token manually, **or** click **Connect to Meta Business** and log in — see [Connecting Facebook, Instagram, and Threads](#connecting-facebook-instagram-and-threads) for the full walkthrough. Either way, save — the plugin verifies the token against the Graph API a couple of seconds later and updates **Connection Status**.
 - Enable and configure only the channel tabs this site needs:
   - **📊 Pixel & Conversions API** — Pixel ID (paste one, or use **Select / Create Pixel**).
-  - **🛍️ Commerce Catalog** — pick or create a catalog, set the item page URL template, and sync. See [Commerce Catalog](#commerce-catalog-feed).
+  - **🛍️ Commerce Catalog** — pick or create a catalog, and sync. See [Commerce Catalog](#commerce-catalog-feed).
   - **💬 WhatsApp Business** — phone number ID + Business Account ID (outbound sending is already live via the host CMS's notification system once these are set — see [Why Not Rebuild WhatsApp?](#why-not-rebuild-whatsapp)).
   - **🧵 Threads** — click **Connect Threads** (its own, separate OAuth flow).
 - Mark **Active** and save.
@@ -215,7 +215,7 @@ One document per site. `appId`/`appSecret` are **not** fields here — they're t
 |---|---|---|
 | 🔑 Connection | `accessToken` (encrypted, required), `businessManagerId`, `connectionStatus` (read-only), `authMethod` (read-only, informational), masked **Platform Meta App** readout, **Connect to Meta Business** button, `facebookPageId`/`facebookPageName`/`instagramBusinessAccountId`/`instagramUsername` (read-only, set by Connect, shown as a connected-account summary), `oauthUserAccessToken` (hidden, encrypted, internal) | `connectionStatus` updates ~2 seconds after save via a background Graph API `/me` check. See [Connecting Facebook, Instagram, and Threads](#connecting-facebook-instagram-and-threads). |
 | 📊 Pixel & Conversions API | `pixelEnabled`, `pixelId`, **Select / Create Pixel** panel, **Set up with Meta** panel, `fbeExternalBusinessId` (read-only), `capiAccessToken` (hidden, encrypted) | Enables `sendConversionEvent()` / the `meta-conversion-event` workflow action for this site. |
-| 🛍️ Commerce Catalog | `catalogEnabled`, `catalogId` (both set by choosing a catalog), `catalogSourceCollection` (default `catalogue-items`), `catalogItemUrlTemplate`, **Sync** panel | Sends products to the Meta catalog, and enables `GET /api/meta-catalog/feed?site=<slug>`. |
+| 🛍️ Commerce Catalog | `catalogEnabled`, `catalogId` (both set by choosing a catalog), `catalogSourceCollection` (default `catalogue-items`), **Sync** panel | Sends products to the Meta catalog, and enables `GET /api/meta-catalog/feed?site=<slug>`. |
 | 💬 WhatsApp Business | `whatsappEnabled`, `whatsappPhoneNumberId`, `whatsappBusinessAccountId` | Populates the host CMS's existing `lib/whatsapp.ts` `metaCloud` provider — no plugin code needed for outbound sending. |
 | 🧵 Threads | `threadsEnabled`, **Connect Threads** button, `threadsUserId`/`threadsUsername` (read-only, set by Connect), `threadsAccessToken` (hidden, encrypted) | Independent OAuth flow — see [Connecting Facebook, Instagram, and Threads](#connecting-facebook-instagram-and-threads). |
 
@@ -278,21 +278,17 @@ Earlier, Meta Conversions API had a second, unrelated implementation: the host C
 On the **🛍️ Commerce Catalog** tab:
 
 1. Click **Load catalogs from my Facebook**. Pick a catalog, or create one.
-2. Set **Catalog Item Url Template** to the address of an item's page on the live site, and save.
-3. Click **Sync commerce products now** to send every product.
+2. Click **Sync commerce products now** to send every product.
 
 After this first sync, saving a `catalogue-items` document sends it to Meta. Deleting one removes it from the catalog. A draft is not sent.
 
-A shop's **product bundles** (the E-Commerce plugin) are sent as products too, one for each variant, and each variant also gets a product set holding the products in it. The set carries the reference `bundle-item-<number of the catalogue item>`; the plugin never changes or removes a set without such a reference. A bundle's page link takes its `bundle_slug` where the template uses `{category.slug}`, since a bundle has no category.
+A shop's **product bundles** (the E-Commerce plugin) are sent as products too, one for each variant, and each variant also gets a product set holding the products in it. The set carries the reference `bundle-item-<number of the catalogue item>`; the plugin never changes or removes a set without such a reference.
 
-The template must contain a placeholder, because Meta refuses an item with no link:
+### Product links
 
-| Placeholder | Filled with | Use it when | Example |
-|---|---|---|---|
-| `{slug}` | The item's slug, or its number when it has none | Each item has its own page | `https://thatofadagirl.com/menu/{slug}` |
-| `{category.slug}` | The slug of the item's category | Each page is a category, and its items are sizes of it | `https://avrilbeetails.com/adun/{category.slug}` |
+Meta needs a page address for every product. The plugin makes it: `<Website URL>/item/<number of the catalogue item>`, with the Website URL of the site. There is nothing to type.
 
-An item whose `{category.slug}` cannot be filled is left out. Sync refuses an empty template, or one with no placeholder, and says what to add.
+The shop's website must answer `/item/<number>` and forward the visitor to the page where that item is sold. A site with no Website URL (or one that does not start with `http`) cannot sync: **Sync** and the feed say so, and a product saved in the meantime is not sent (the server log says why). Deleting a product still removes it from the catalog.
 
 ### The public CSV feed
 
@@ -306,7 +302,7 @@ Generic by design: reads whichever collection `catalogSourceCollection` designat
 | `description` | `description`, `excerpt`, `body` (HTML stripped) |
 | `price` | `price`, `price_from`, `priceFrom` |
 | `image_link` | `image`, `featuredImage`, `photo` (resolved to an absolute URL) |
-| `link` | `catalogItemUrlTemplate` with `{slug}` (the item's slug, else its number) and/or `{category.slug}` (the slug of the item's category) substituted; an item whose `{category.slug}` cannot be filled is left out |
+| `link` | `<Website URL>/item/<id>` (see [Product links](#product-links)) |
 
 Items missing a `title` or `price` are skipped rather than emitted as invalid rows — Meta rejects the whole feed on malformed entries, so a few incomplete source documents shouldn't take down catalog sync for everything else.
 

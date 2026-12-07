@@ -112,7 +112,6 @@ export interface MetaConfigDoc {
     catalogEnabled?: boolean
     catalogId?: string
     catalogSourceCollection?: string
-    catalogItemUrlTemplate?: string
     whatsappEnabled?: boolean
     whatsappPhoneNumberId?: string
     whatsappBusinessAccountId?: string

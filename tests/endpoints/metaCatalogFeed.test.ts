@@ -15,7 +15,7 @@ import { metaCatalogFeedEndpoint } from '../../src/endpoints/metaCatalogFeed.js'
  * file.
  */
 
-const SITE = { id: 7, slug: 'thatofadagirl' }
+const SITE = { id: 7, slug: 'thatofadagirl', siteIdentity: { websiteUrl: 'https://thatofadagirl.com/' } }
 
 type FindArgs = { collection: string; where?: Record<string, unknown> }
 
@@ -24,6 +24,7 @@ function makeReq(opts: {
     config?: Record<string, unknown> | null
     items?: Array<Record<string, unknown>>
     siteFound?: boolean
+    site_?: Record<string, unknown>
 }) {
     const calls: FindArgs[] = []
     return {
@@ -36,7 +37,7 @@ function makeReq(opts: {
                     if (args.collection === 'sites') {
                         return opts.siteFound === false
                             ? { totalDocs: 0, docs: [] }
-                            : { totalDocs: 1, docs: [SITE] }
+                            : { totalDocs: 1, docs: [opts.site_ ?? SITE] }
                     }
                     if (args.collection === 'meta-config') {
                         return opts.config
@@ -53,7 +54,6 @@ function makeReq(opts: {
 
 const CONFIG = {
     catalogSourceCollection: 'catalogue-items',
-    catalogItemUrlTemplate: 'https://thatofadagirl.com/menu/{slug}',
 }
 
 const run = (r: unknown) =>
@@ -83,13 +83,15 @@ describe('metaCatalogFeed — request validation', () => {
     })
 
     it('reports a missing source collection as a configuration error', async () => {
-        const { req } = makeReq({ site: SITE.slug, config: { catalogItemUrlTemplate: 'x/{slug}' } })
+        const { req } = makeReq({ site: SITE.slug, config: { catalogEnabled: true } })
         assert.equal((await run(req)).status, 400)
     })
 
-    it('reports a missing URL template as a configuration error', async () => {
-        const { req } = makeReq({ site: SITE.slug, config: { catalogSourceCollection: 'catalogue-items' } })
-        assert.equal((await run(req)).status, 400)
+    it('reports a site with no website address as a configuration error, saying what to add', async () => {
+        const { req } = makeReq({ site: SITE.slug, config: CONFIG, site_: { id: 7, slug: SITE.slug } })
+        const res = await run(req)
+        assert.equal(res.status, 400)
+        assert.match(((await res.json()) as { error: string }).error, /Add the Website URL/)
     })
 })
 
@@ -175,9 +177,9 @@ describe('metaCatalogFeed — CSV output', () => {
         assert.ok(rows[1].includes('in stock'))
     })
 
-    it('builds the product link from the configured template', async () => {
+    it('links each product to its standard address on the shop\'s website', async () => {
         const rows = await csvOf([{ id: 1, title: 'Jollof', price: 5000, slug: 'jollof-rice' }])
-        assert.ok(rows[1].includes('https://thatofadagirl.com/menu/jollof-rice'))
+        assert.ok(rows[1].includes('https://thatofadagirl.com/item/1,'))
     })
 
     it('skips a product with no title rather than emitting an invalid row', async () => {

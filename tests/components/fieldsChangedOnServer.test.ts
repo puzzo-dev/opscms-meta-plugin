@@ -37,8 +37,8 @@ describe('the fields a step changed on the server', () => {
     })
 
     it('leaves a field the person has changed in the form as they have it', () => {
-        const form: FormState = { catalogItemUrlTemplate: field('https://avrilbeetails.com/adun/{category.slug}', '') }
-        assert.deepEqual(fieldsChangedOnServer(form, { id: 5, catalogItemUrlTemplate: null }), {})
+        const form: FormState = { catalogSourceCollection: field('catalogue-items', '') }
+        assert.deepEqual(fieldsChangedOnServer(form, { id: 5, catalogSourceCollection: null }), {})
     })
 
     it('takes nothing set, in the form or on the server, as the same (empty text, null, left out)', () => {

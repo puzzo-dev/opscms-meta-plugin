@@ -81,34 +81,27 @@ export function catalogSourceSlug(configured: unknown): string {
     return slug || COMMERCE_COLLECTION
 }
 
-/** What an item page address template may contain: `{slug}` (the item's own slug, else its number) and `{category.slug}` (the slug of the item's category: a shop whose pages are one per category, and whose items are sizes of it). */
-export const URL_TEMPLATE_PLACEHOLDERS = ['{slug}', '{category.slug}'] as const
-
-/** Whether a template has something to substitute (an address with neither would give every item the same link). */
-export function hasUrlPlaceholder(template: string): boolean {
-    return URL_TEMPLATE_PLACEHOLDERS.some((placeholder) => template.includes(placeholder))
+/** The site's public address as links are made from it, or null when none is set (or it is not a web address). */
+export function websiteBase(site: unknown): string | null {
+    const identity = site && typeof site === 'object' ? (site as { siteIdentity?: { websiteUrl?: unknown } }).siteIdentity : undefined
+    const base = typeof identity?.websiteUrl === 'string' ? identity.websiteUrl.trim().replace(/\/+$/, '') : ''
+    return /^https?:\/\//i.test(base) ? base : null
 }
 
+/** What a shop is told when it has no address to make product links from. */
+export const NO_WEBSITE_ADDRESS = 'This site has no website address, so its products have no links to give Meta. Add the Website URL (starting with https://) to the site, save it, and sync again.'
+
 /**
- * The page address of one item, from the site's template. `{category.slug}` needs the item's category read as a document (depth 1) with a slug. The item that sells a
- * product bundle has no category: its page is named by `bundle_slug`. An item with neither has no address and is left out, rather than being given one that leads nowhere.
+ * The page address of one item: `<website>/item/<number of the item>`. Every shop website answers that address and forwards to the page where the item is sold, so
+ * nothing has to be typed here and a shop may arrange its pages as it likes.
  */
-export function itemLink(doc: Record<string, unknown>, template: string): string | null {
-    let link = template.trim()
-    if (!hasUrlPlaceholder(link)) return null
-    if (link.includes('{category.slug}')) {
-        const category = doc.category
-        const pageSlug = category && typeof category === 'object' ? plainText((category as Record<string, unknown>).slug).trim() : category ? '' : plainText(doc.bundle_slug).trim()
-        if (!pageSlug) return null
-        link = link.split('{category.slug}').join(encodeURIComponent(pageSlug))
-    }
-    if (link.includes('{slug}')) link = link.split('{slug}').join(encodeURIComponent(plainText(firstDefined(doc.slug, doc.id))))
-    return link
+export function itemLink(doc: Record<string, unknown>, website: string): string {
+    return `${website}/item/${encodeURIComponent(String(doc.id))}`
 }
 
 export function toCatalogItem(
     doc: Record<string, unknown>,
-    options: { urlTemplate: string; serverUrl: string; currency?: string; brand?: string },
+    options: { website: string; serverUrl: string; currency?: string; brand?: string },
 ): CatalogItemData | null {
     const title = plainText(firstDefined(doc.title, doc.name, doc.heading)).trim()
     const price = firstDefined(doc.price, doc.price_from, doc.priceFrom)
@@ -116,8 +109,6 @@ export function toCatalogItem(
     const amount = Number(price)
     if (!Number.isFinite(amount)) return null
 
-    const link = itemLink(doc, options.urlTemplate)
-    if (!link) return null
 
     const rawDescription = firstDefined(doc.description, doc.excerpt, doc.body)
     const description = rawDescription ? stripHtml(plainText(rawDescription)).slice(0, 5000) : title
@@ -132,7 +123,7 @@ export function toCatalogItem(
         availability: available ? 'in stock' : 'out of stock',
         condition: 'new',
         price: `${amount.toFixed(2)} ${currency}`,
-        link,
+        link: itemLink(doc, options.website),
     }
     if (image) item.image_link = image
     if (options.brand) item.brand = options.brand

@@ -1,8 +1,8 @@
 /**
  * What Disconnect writes. These are the values the Facebook login stored for
  * one site: tokens, Page, Instagram, catalog, Pixel, and WhatsApp. The site
- * row itself, its label, and the shop URL template stay, so the owner can
- * connect a different Facebook account without retyping the site. With
+ * row itself and its label stay, so the owner can connect a different
+ * Facebook account without retyping the site. With
  * `keepPixel` (the site set its Pixel up through the Business Extension) the
  * Pixel and its business stay too.
  */
