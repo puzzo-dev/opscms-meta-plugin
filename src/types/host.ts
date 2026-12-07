@@ -30,6 +30,8 @@ export interface MetaHost {
      * owner receives, are the host's: it decides how the event becomes an action. Does nothing when one already exists.
      */
     ensureEventHandler(payload: Payload, eventName: string, site: { id: string | number; organizationId: string | number }): Promise<void>
+    /** The currency a site's prices are in (three letters), for the prices of its Meta catalogue. Without it they are sent as naira. */
+    shopCurrency?(payload: Payload, siteId: string | number): Promise<string>
     /**
      * Throttling for the sign-in and Pixel event endpoints, from the host's own limiter. Without it sign-in is not throttled by the plugin (a
      * sign-in needs a code Facebook has just issued, so there is little to guess), and Pixel events are not taken at all.

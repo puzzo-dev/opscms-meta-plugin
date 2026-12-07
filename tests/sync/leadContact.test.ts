@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test'
 
 import { metaConversionEventHandler } from '../../src/actions/metaActions.js'
 import { contactFromContext, hashContact, isFilledIn } from '../../src/sync/leadContact.js'
+import { setShopCurrencyProvider } from '../../src/sync/shopCurrency.js'
 
 /**
  * A Lead sent from the server with no one to match it to showed "0.0/10" in Events Manager. These tests hold the rule that fixes it: whatever a "Trigger Meta Conversion
@@ -101,6 +102,22 @@ describe('the workflow step', () => {
         assert.deepEqual(user.external_id, [sha('41')])
         assert.equal((sent[0]!.data as Array<Record<string, unknown>>)[0]!.event_id, 'lead.41')
         assert.equal(JSON.stringify(sent).includes('ogpuzzo'), false, 'nothing is sent in the clear')
+    })
+
+    it('sends a value in the order\'s currency, else the shop\'s, without the step being told', async () => {
+        setShopCurrencyProvider(async (_payload, siteId) => (siteId === 7 ? 'GHS' : 'NGN'))
+        const send = async (context: Record<string, unknown>, step: Record<string, unknown> = {}): Promise<unknown> => {
+            sent = []
+            await metaConversionEventHandler({ payload, workflowContext: { siteSlug: 'avril-beetails', workflowSiteId: 7, ...context }, step: { event_name: 'Purchase', value: '40', ...step } })
+            return ((sent[0]!.data as Array<{ custom_data?: { currency?: unknown } }>)[0]!.custom_data ?? {}).currency
+        }
+        assert.equal(await send({ doc: { id: 1, currency: 'USD' } }), 'USD', 'the order keeps the currency it was sold in')
+        assert.equal(await send({ doc: { id: 1 }, currency: 'KES' }), 'KES', 'a payment says its own')
+        assert.equal(await send({ doc: { id: 1 } }), 'GHS', 'else the shop\'s')
+        assert.equal(await send({ doc: { id: 1 } }, { currency: '{{doc.nothing}}' }), 'GHS', 'an unfilled {{name}} is not a currency')
+        assert.equal(await send({ doc: { id: 1, currency: 'USD' } }, { currency: 'eur' }), 'EUR', 'what the step names comes first')
+        setShopCurrencyProvider(undefined)
+        assert.equal(await send({ doc: { id: 1 } }), 'NGN', 'a host that cannot say')
     })
 
     it('uses what the step names when the workflow has it, and the form when it names something the workflow does not have', async () => {

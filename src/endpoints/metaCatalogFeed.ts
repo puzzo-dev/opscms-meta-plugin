@@ -1,5 +1,6 @@
 import type { Endpoint } from 'payload'
 import { itemLink } from '../sync/catalogProduct'
+import { currencyOfShop } from '../sync/shopCurrency'
 import { asCollectionSlug } from '../types'
 
 /**
@@ -109,6 +110,7 @@ export const metaCatalogFeedEndpoint: Endpoint = {
             return Response.json({ error: `Failed to query collection "${sourceCollection}"` }, { status: 500 })
         }
 
+        const currency = (await currencyOfShop(req.payload, siteId)) ?? 'NGN'
         const header = ['id', 'title', 'description', 'availability', 'condition', 'price', 'link', 'image_link']
         const rows: string[] = [header.join(',')]
 
@@ -131,7 +133,7 @@ export const metaCatalogFeedEndpoint: Endpoint = {
                 csvEscape(description),
                 csvEscape(available ? 'in stock' : 'out of stock'),
                 csvEscape('new'),
-                csvEscape(`${Number(price).toFixed(2)} NGN`),
+                csvEscape(`${Number(price).toFixed(2)} ${currency}`),
                 csvEscape(link),
                 csvEscape(imageLink),
             ].join(','))

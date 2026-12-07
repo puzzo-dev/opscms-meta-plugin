@@ -27,6 +27,7 @@ import {
 } from './endpoints/metaWhatsApp'
 import { COMMERCE_COLLECTION } from './sync/catalogProduct'
 import { syncCatalogDoc } from './sync/catalogSync'
+import { setShopCurrencyProvider } from './sync/shopCurrency'
 import { metaWhatsAppChannel } from './channels/whatsapp'
 import { createMetaWebhookEndpoints } from './endpoints/metaWebhook'
 import { createMetaLoginEndpoints } from './endpoints/metaLogin'
@@ -108,6 +109,7 @@ export interface MetaPluginOptions {
  */
 export function metaPlugin(options: MetaPluginOptions = {}): Plugin {
     setMetaAppProvider(options.app)
+    setShopCurrencyProvider(options.host?.shopCurrency)
     if (options.registry) {
         options.registry.register('meta-conversion-event', metaConversionEventHandler)
     }
@@ -155,8 +157,7 @@ export function metaPlugin(options: MetaPluginOptions = {}): Plugin {
                         {
                             name: 'currency',
                             type: 'text',
-                            defaultValue: 'NGN',
-                            admin: { description: '3-letter currency code. Supports {{var}}.' },
+                            admin: { description: 'Leave empty: the value is sent in the order\'s currency, else the shop\'s. Type a 3-letter code only for a value in another currency.' },
                         },
                         {
                             name: 'content_name',
@@ -248,7 +249,7 @@ function attachCommerceCatalogSync(collection: CollectionConfig): CollectionConf
                     if (req.context?.skipMetaCatalogSync) return doc
                     if ((doc as { _status?: string })._status === 'draft') return doc
                     try {
-                        await syncCatalogDoc(req.payload, doc as Record<string, unknown>, 'UPDATE', slug)
+                        await syncCatalogDoc(req.payload, doc as Record<string, unknown>, 'UPDATE', slug, req)
                     } catch (err) {
                         req.payload.logger.warn(`[MetaCatalog] save sync failed: ${err}`)
                     }

@@ -1,4 +1,4 @@
-import type { Payload } from 'payload'
+import type { Payload, PayloadRequest } from 'payload'
 import { decryptCredential } from '../utils/metaCrypto'
 import { graphPost } from '../utils/metaGraphClient'
 import { asCollectionSlug } from '../types'
@@ -10,6 +10,8 @@ import {
     updateRequest,
     type CatalogBatchRequest,
 } from './catalogProduct'
+import { deleteBundleSet, saveBundleSet } from './productSets'
+import { currencyOfShop } from './shopCurrency'
 
 /** The `item_type` Meta's items_batch takes for a product of a catalogue. */
 export const CATALOG_ITEM_TYPE = 'PRODUCT_ITEM'
@@ -121,6 +123,7 @@ export async function syncCatalogDoc(
     doc: Record<string, unknown>,
     method: 'UPDATE' | 'DELETE',
     collectionSlug: string,
+    req?: PayloadRequest,
 ): Promise<void> {
     const siteId = relationId(doc.site)
     if (siteId == null || doc.id == null) return
@@ -129,21 +132,27 @@ export async function syncCatalogDoc(
 
     const serverUrl = (process.env.PAYLOAD_PUBLIC_SERVER_URL || '').replace(/\/+$/, '')
     const readDoc = method === 'DELETE' ? doc : await withCategoryRead(payload, doc, config.urlTemplate)
+    const currency = method === 'DELETE' ? undefined : await currencyOfShop(payload, siteId)
     const request = method === 'DELETE'
         ? deleteRequest(String(doc.id))
         : (() => {
             const item = toCatalogItem(readDoc, {
                 urlTemplate: config.urlTemplate,
                 serverUrl,
+                currency,
                 brand: config.brand,
             })
             return item ? updateRequest(item) : null
         })()
-    if (!request) return
-
-    const error = await pushBatch(config.catalogId, config.token, [request])
+    const error = request ? await pushBatch(config.catalogId, config.token, [request]) : null
     if (error) {
         payload.logger.warn(`[MetaCatalog] ${method} ${collectionSlug} ${doc.id} failed: ${error}`)
+    }
+
+    if (relationId(doc.bundle_id) == null) return
+    const setError = method === 'DELETE' ? await deleteBundleSet(config, doc.id as string | number) : await saveBundleSet(payload, config, doc, req)
+    if (setError) {
+        payload.logger.warn(`[MetaCatalog] ${method} product set of ${collectionSlug} ${doc.id} failed: ${setError}`)
     }
 }
 
@@ -155,6 +164,7 @@ export async function syncCatalogCollection(
     const result: CatalogSyncResult = { synced: 0, skipped: 0, errors: [] }
     const serverUrl = (process.env.PAYLOAD_PUBLIC_SERVER_URL || '').replace(/\/+$/, '')
     let page = 1
+    const currency = await currencyOfShop(payload, siteId)
 
     for (;;) {
         const found = await payload.find({
@@ -170,6 +180,7 @@ export async function syncCatalogCollection(
             const item = toCatalogItem(doc, {
                 urlTemplate: config.urlTemplate,
                 serverUrl,
+                currency,
                 brand: config.brand,
             })
             if (!item) {
@@ -184,6 +195,12 @@ export async function syncCatalogCollection(
             const error = await pushBatch(config.catalogId, config.token, chunk)
             if (error) result.errors.push(error)
             else result.synced += chunk.length
+        }
+
+        // After the products, so that what a set lists is there.
+        for (const doc of found.docs as Array<Record<string, unknown>>) {
+            const error = doc.bundle_id == null ? null : await saveBundleSet(payload, config, doc)
+            if (error) result.errors.push(error)
         }
 
         if (!found.hasNextPage) break

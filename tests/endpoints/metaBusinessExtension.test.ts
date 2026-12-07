@@ -4,6 +4,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import { createMetaFbeStartEndpoint, metaFbeManageEndpoint, metaFbeUninstallEndpoint } from '../../src/endpoints/metaBusinessExtension.js'
 import { metaOAuthCallbackEndpoint, metaOAuthDisconnectEndpoint } from '../../src/endpoints/metaOAuth.js'
 import { fbeStateValue } from '../../src/fbe/setup.js'
+import { setShopCurrencyProvider } from '../../src/sync/shopCurrency.js'
 import { setMetaAppProvider, signOAuthState } from '../../src/utils/metaCrypto.js'
 
 /**
@@ -99,6 +100,15 @@ describe('GET /meta-fbe/start', () => {
         assert.equal(extras.setup.timezone, 'Africa/Lagos')
         assert.equal(extras.setup.currency, 'NGN')
         assert.equal(extras.business_config.business.name, 'Acme Storefront')
+    })
+
+    it("tells Meta the shop's own currency", async () => {
+        setShopCurrencyProvider(async () => 'GHS')
+        const { payload } = fakePayload({ id: 5, site: 12, label: 'Acme — Meta' })
+        const res = await createMetaFbeStartEndpoint().handler(request(payload, { query: { configId: '5' } }))
+        setShopCurrencyProvider(undefined)
+        const extras = JSON.parse(new URL(res.headers.get('location') ?? '').searchParams.get('extras') ?? '{}')
+        assert.equal(extras.setup.currency, 'GHS')
     })
 
     it('uses the timezone and currency the host gives', async () => {

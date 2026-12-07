@@ -1,6 +1,7 @@
 import { getMetaCredentials } from '../utils/metaCredentials'
 import { sendConversionEvent } from '../sync/conversionsApi'
 import { contactFromContext, hashContact, isFilledIn } from '../sync/leadContact'
+import { currencyOfShop } from '../sync/shopCurrency'
 
 // ── Shared value resolution ─────────────────────────────────────────────────
 // Same {{key}} / {{nested.path}} substitution as opscms-erpnext-plugin's
@@ -25,6 +26,19 @@ function resolveValue(template: string, ctx: Record<string, unknown>): unknown {
     return template
 }
 
+const codeOf = (value: unknown): string | undefined => (typeof value === 'string' && /^[A-Za-z]{3}$/.test(value.trim()) ? value.trim().toUpperCase() : undefined)
+
+/**
+ * The currency of an event's value, so nobody has to type it: what the step names, when it names one; else the currency of what the workflow is about (an order
+ * keeps the one it was sold in, a payment says its own); else the shop's. Naira when the host cannot say.
+ */
+async function currencyFor(payload: Parameters<typeof currencyOfShop>[0], context: Record<string, unknown>, named: unknown): Promise<string> {
+    const known = codeOf(named ? resolveValue(String(named), context) : undefined) ?? codeOf(dottedPathLookup(context, 'doc.currency')) ?? codeOf(context.currency)
+    if (known) return known
+    const siteId = context.workflowSiteId as string | number | undefined
+    return (siteId == null ? undefined : codeOf(await currencyOfShop(payload, siteId))) ?? 'NGN'
+}
+
 // ── meta-conversion-event ───────────────────────────────────────────────────
 // Fires a server-side Meta Conversions API event. Used by a "Trigger Meta
 // Conversion Event" step in the CMS Workflows builder (see index.ts, which
@@ -33,7 +47,7 @@ function resolveValue(template: string, ctx: Record<string, unknown>): unknown {
 //
 // step.event_name        — Meta standard event name (e.g. "Lead", "Purchase")
 // step.value              — numeric value, supports {{var}}
-// step.currency           — 3-letter currency code, supports {{var}} (default "NGN")
+// step.currency           — optional 3-letter currency code, supports {{var}}; left empty it is the order's, else the shop's (see currencyFor)
 // step.content_name       — supports {{var}}
 // step.event_source_url   — supports {{var}}
 // step.email / step.phone — supports {{var}}, e.g. {{doc.email}} from a form submission.
@@ -56,7 +70,6 @@ export async function metaConversionEventHandler(ctx: any): Promise<any> {
 
     const rawValue = step.value ? resolveValue(String(step.value), workflowContext) : undefined
     const numericValue = rawValue !== undefined ? Number(rawValue) : undefined
-    const currency = step.currency ? String(resolveValue(String(step.currency), workflowContext)) : 'NGN'
     const contentName = step.content_name ? String(resolveValue(String(step.content_name), workflowContext)) : undefined
     const eventSourceUrl = step.event_source_url ? String(resolveValue(String(step.event_source_url), workflowContext)) : undefined
     // What the step names comes first; whatever it leaves blank, or names with a value the workflow does not have, is read from the workflow itself
@@ -71,7 +84,7 @@ export async function metaConversionEventHandler(ctx: any): Promise<any> {
     const customData: Record<string, unknown> = {}
     if (numericValue !== undefined && !Number.isNaN(numericValue)) {
         customData.value = numericValue
-        customData.currency = currency
+        customData.currency = await currencyFor(payload, workflowContext, step.currency)
     }
     if (contentName) customData.content_name = contentName
 

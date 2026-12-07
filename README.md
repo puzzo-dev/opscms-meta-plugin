@@ -283,6 +283,8 @@ On the **🛍️ Commerce Catalog** tab:
 
 After this first sync, saving a `catalogue-items` document sends it to Meta. Deleting one removes it from the catalog. A draft is not sent.
 
+A shop's **product bundles** (the E-Commerce plugin) are sent as products too, one for each variant, and each variant also gets a product set holding the products in it. The set carries the reference `bundle-item-<number of the catalogue item>`; the plugin never changes or removes a set without such a reference. A bundle's page link takes its `bundle_slug` where the template uses `{category.slug}`, since a bundle has no category.
+
 The template must contain a placeholder, because Meta refuses an item with no link:
 
 | Placeholder | Filled with | Use it when | Example |

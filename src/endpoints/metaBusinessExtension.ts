@@ -8,6 +8,7 @@ import {
     FBE_DEFAULTS, FBE_SYSTEM_TOKEN_SCOPES, appSecretProof, fbeDialogUrl, fbeExternalBusinessId, fbeManageUrl, fbeStateValue,
     readFbeInstall, type BusinessExtensionOptions,
 } from '../fbe/setup'
+import { currencyOfShop } from '../sync/shopCurrency'
 
 /**
  * "Set up with Meta": the Pixel and Conversions API through Meta Business Extension. Meta's own window creates or picks the
@@ -47,6 +48,12 @@ async function siteNameFor(payload: PayloadRef, config: Record<string, unknown>)
         } catch { /* fall back to the label */ }
     }
     return typeof config.label === 'string' && config.label.trim() ? config.label.trim() : 'Business'
+}
+
+/** The shop's currency, for what Meta is told about the business. A lookup that fails does not stop the setup. */
+async function siteCurrency(payload: PayloadRef, config: Record<string, unknown>): Promise<string | undefined> {
+    const siteId = siteIdOf(config)
+    return siteId == null ? undefined : currencyOfShop(payload, siteId).catch(() => undefined)
 }
 
 const storedToken = (value: unknown): string => {
@@ -90,7 +97,7 @@ export function createMetaFbeStartEndpoint(options: BusinessExtensionOptions = {
                 externalBusinessId,
                 businessName: await siteNameFor(req.payload, config),
                 timezone: options.timezone || FBE_DEFAULTS.timezone,
-                currency: options.currency || FBE_DEFAULTS.currency,
+                currency: options.currency || (await siteCurrency(req.payload, config)) || FBE_DEFAULTS.currency,
                 pixelId: typeof config.pixelId === 'string' && config.pixelId ? config.pixelId : undefined,
                 businessManagerId: typeof config.businessManagerId === 'string' && config.businessManagerId ? config.businessManagerId : undefined,
             })

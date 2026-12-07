@@ -90,17 +90,17 @@ export function hasUrlPlaceholder(template: string): boolean {
 }
 
 /**
- * The page address of one item, from the site's template. `{category.slug}` needs the item's category read as a document (depth 1) with a slug; an item whose category
- * has none (or has no category) has no address and is left out, rather than being given one that leads nowhere.
+ * The page address of one item, from the site's template. `{category.slug}` needs the item's category read as a document (depth 1) with a slug. The item that sells a
+ * product bundle has no category: its page is named by `bundle_slug`. An item with neither has no address and is left out, rather than being given one that leads nowhere.
  */
 export function itemLink(doc: Record<string, unknown>, template: string): string | null {
     let link = template.trim()
     if (!hasUrlPlaceholder(link)) return null
     if (link.includes('{category.slug}')) {
         const category = doc.category
-        const categorySlug = category && typeof category === 'object' ? plainText((category as Record<string, unknown>).slug).trim() : ''
-        if (!categorySlug) return null
-        link = link.split('{category.slug}').join(encodeURIComponent(categorySlug))
+        const pageSlug = category && typeof category === 'object' ? plainText((category as Record<string, unknown>).slug).trim() : category ? '' : plainText(doc.bundle_slug).trim()
+        if (!pageSlug) return null
+        link = link.split('{category.slug}').join(encodeURIComponent(pageSlug))
     }
     if (link.includes('{slug}')) link = link.split('{slug}').join(encodeURIComponent(plainText(firstDefined(doc.slug, doc.id))))
     return link

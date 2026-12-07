@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.11.1
+
+- **Trigger Meta Conversion Event takes the currency by itself.** Left empty, the step's Currency box means the order's currency, else the shop's. It is no longer filled with `NGN`. A box that was filled that way still says `NGN` until the platform clears it.
+
+## 0.11.0
+
+- **Catalogue prices carry the shop's currency** (E-Commerce 1.16.0), in the sync and in the feed. They were always sent as naira. The host passes `shopCurrency` in the plugin's options; without it, naira as before. After a shop changes its currency, press **Sync** so Meta takes the prices again.
+- **Set up with Meta** tells Meta the shop's currency too, unless the platform names one in `businessExtension.currency`.
+
+## 0.10.0
+
+### Added
+
+- **Each variant of a product bundle (E-Commerce 1.15.0) gets a product set in the Meta catalog**, holding the products in that variant, named as its catalogue item is titled ("Berry Blast · 250ml · Alcoholic"). It is made and rewritten when the bundle is saved and by the **Sync** button, and removed when the variant or the bundle is removed. The variant itself is sent as a product with its own price, as any catalogue item is.
+- Only sets this plugin made are changed or removed (they carry the reference `bundle-item-<number>`). A set made by hand in Commerce Manager is left alone.
+- A bundle has no category, so where the item page URL template uses `{category.slug}`, a bundle's link takes the bundle's own page name.
+
+Meta refuses two sets with the same products, so of two bundles that differ only in quantities, the second gets no set (the Sync button says so). Meta also keeps a set that a live ad uses.
+
 ## 0.9.5
 
 ### Fixed
