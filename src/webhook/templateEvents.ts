@@ -7,14 +7,15 @@
  */
 
 import { createHash } from 'node:crypto'
+import { EVENTS } from '../events'
 
 /** The host-side event name for each Meta field. */
 export const TEMPLATE_EVENT_BY_FIELD: Record<string, string> = {
-    message_template_status_update: 'meta.template.status_changed',
-    template_category_update: 'meta.template.category_changed',
-    template_correct_category_detection: 'meta.template.category_changed',
-    message_template_quality_update: 'meta.template.quality_changed',
-    message_template_components_update: 'meta.template.components_changed',
+    message_template_status_update: EVENTS.STATUS_CHANGED,
+    template_category_update: EVENTS.CATEGORY_CHANGED,
+    template_correct_category_detection: EVENTS.CATEGORY_CHANGED,
+    message_template_quality_update: EVENTS.QUALITY_CHANGED,
+    message_template_components_update: EVENTS.COMPONENTS_CHANGED,
 }
 
 export interface TemplateEvent {

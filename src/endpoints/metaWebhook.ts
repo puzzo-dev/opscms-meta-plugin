@@ -7,6 +7,7 @@ import { statusFromMeta } from '../templates/graph'
 import { applyStatusChange, findRecordForReport } from '../templates/sync'
 import { handshakeChallenge, signatureMatches } from '../webhook/signature'
 import { templateEventsFrom } from '../webhook/templateEvents'
+import { EVENTS } from '../events'
 
 /**
  * The plugin's webhook: the address Meta calls to report what happens on its side.
@@ -62,9 +63,9 @@ export function createMetaWebhookEndpoints(host?: MetaHost): Endpoint[] {
                 try {
                     const record = await findRecordForReport(req.payload, { templateId: event.data.templateId, templateName: event.data.templateName })
                     if (!record) continue
-                    if (event.eventName === 'meta.template.status_changed') {
+                    if (event.eventName === EVENTS.STATUS_CHANGED) {
                         await applyStatusChange({ payload: req.payload, req, host }, record, { status: statusFromMeta(event.data.status), reason: event.data.reason })
-                    } else if (event.eventName === 'meta.template.category_changed' && event.data.status) {
+                    } else if (event.eventName === EVENTS.CATEGORY_CHANGED && event.data.status) {
                         await applyStatusChange({ payload: req.payload, req, host }, record, { status: record.status, category: event.data.status })
                     }
                 } catch (err) {

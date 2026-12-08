@@ -42,6 +42,7 @@ import { registerNotificationChannel } from './channels/registry'
 import { setMetaAppProvider, type MetaAppSettings } from './utils/metaCrypto'
 import { createMetaFbeStartEndpoint, metaFbeManageEndpoint, metaFbeUninstallEndpoint } from './endpoints/metaBusinessExtension'
 import type { BusinessExtensionOptions } from './fbe/setup'
+import { customWithEvents } from './events'
 
 /** Minimal interface for the CMS action registry — same shape opscms-erpnext-plugin uses. */
 export interface ActionRegistryRef {
@@ -202,6 +203,7 @@ export function metaPlugin(options: MetaPluginOptions = {}): Plugin {
                     ],
                 },
             },
+            custom: customWithEvents(config.custom),
             jobs: { ...config.jobs, tasks: [...(config.jobs?.tasks ?? []), createTemplateStatusJob(options.host)] },
             collections: [...modifiedCollections, MetaConfig, MetaApprovals],
             endpoints: [

@@ -2,6 +2,7 @@
 
 ## 0.12.0
 
+- The plugin names its own events and declares them to the platform, which offers them to workflows from the plugin itself.
 - **Product links are made by the plugin.** Every product links to `<Website URL>/item/<number>`. The **Catalog Item Url Template** setting is gone.
 - **Before you update:** the shop's website must answer `/item/<number>`, and the site must have its Website URL. After the update, press **Sync commerce products now** once, so that Meta takes the new links.
 - The database column of the old setting stays, unused, until the plugin carries its own database changes.

@@ -6,6 +6,7 @@ import type { ApprovalRecord, ApprovalStatus } from '../types/approvals'
 import { tokenForCatalog } from '../sync/catalogSync'
 import { contentHash, metaTemplateName, toMetaBody } from './body'
 import { findTemplate, readTemplate, submitTemplate, TEMPLATE_LANGUAGE, type SubmitResult } from './graph'
+import { EVENTS } from '../events'
 
 /**
  * Getting a notification's WhatsApp message approved by Meta.
@@ -19,7 +20,7 @@ import { findTemplate, readTemplate, submitTemplate, TEMPLATE_LANGUAGE, type Sub
  * The plugin never owns the workflow or the wording: it reads them.
  */
 
-export const NEEDS_ATTENTION_EVENT = 'meta.template.needs_attention'
+export const NEEDS_ATTENTION_EVENT = EVENTS.NEEDS_ATTENTION
 
 /** Longer than one send to Meta can take with its retries and time-outs (utils/metaGraphClient.ts). */
 const SEND_TIME_MS = 3 * 60 * 1000
