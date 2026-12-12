@@ -1,3 +1,4 @@
+import '../support/installAtLoad'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { afterEach, beforeEach, describe, it } from 'node:test'
@@ -5,7 +6,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test'
 import type { Payload, PayloadRequest } from 'payload'
 
 import { createMetaWebhookEndpoints } from '../../src/endpoints/metaWebhook'
-import { setMetaAppProvider } from '../../src/utils/metaCrypto'
+import { platformApps, resetFakePlatform } from '../support/fakePlatform'
 import type { MetaHost } from '../../src/types/host'
 import { subscribeWabaToApp, unsubscribeWabaFromApp } from '../../src/utils/wabaSubscription'
 import { handshakeChallenge, signatureMatches } from '../../src/webhook/signature'
@@ -119,10 +120,10 @@ describe('the endpoint', () => {
     beforeEach(() => {
         emitted = []
         hostFails = false
-        setMetaAppProvider(() => ({ appId: 'app-id', appSecret: SECRET, webhookVerifyToken: 'verify-me' }))
+        platformApps.meta = { appId: 'app-id', appSecret: SECRET, webhookVerifyToken: 'verify-me' }
     })
     afterEach(() => {
-        setMetaAppProvider(null)
+        resetFakePlatform()
     })
 
     const [handshake, receive] = createMetaWebhookEndpoints(host)
@@ -149,7 +150,7 @@ describe('the endpoint', () => {
     })
 
     it('refuses every delivery when the server has no Meta app secret', async () => {
-        setMetaAppProvider(() => ({ appId: 'app-id', webhookVerifyToken: 'verify-me' })) // no secret
+        platformApps.meta = { appId: 'app-id', webhookVerifyToken: 'verify-me' } // no secret
         const body = JSON.stringify(delivery([statusChange('APPROVED')]))
         assert.equal((await post(body, sign(body))).status, 503)
     })
