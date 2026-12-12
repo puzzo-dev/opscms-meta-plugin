@@ -1,11 +1,11 @@
+import '../support/installAtLoad'
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
-import { metaCatalogSyncEndpoint } from '../../src/endpoints/metaCatalogSync.js'
-import { metaOAuthSelectPixelEndpoint } from '../../src/endpoints/metaOAuth.js'
+import { selectPixel, syncCatalog } from '../../src/connect/service'
 
 /**
- * The Meta panel's steps save on the server, and the open form is then shown what was saved. So what a step decides is saved by the step itself: choosing a Pixel
+ * The Meta panels' steps save on the server, and the open form is then shown what was saved. So what a step decides is saved by the step itself: choosing a Pixel
  * saves the business it was listed under, as choosing a catalog does. And syncing products refuses, with the reason, a site with no website address to make
  * product links from, instead of reporting every product skipped.
  */
@@ -33,7 +33,7 @@ function fakePayload(config: Record<string, unknown>) {
     return { payload, updates }
 }
 
-const post = (payload: unknown, body: Record<string, unknown>) => ({ payload, user: ADMIN, json: async () => body }) as never
+const requestOf = (payload: unknown) => ({ payload, user: ADMIN }) as never
 
 /** Meta, answering for one Pixel; every address asked is kept. */
 function stubPixel(): string[] {
@@ -49,16 +49,16 @@ describe('choosing a Pixel', () => {
     it('saves the Pixel, switched on, and the business it was listed under', async () => {
         stubPixel()
         const { payload, updates } = fakePayload({ id: 5, site: 9, accessToken: 'page-token' })
-        const res = await metaOAuthSelectPixelEndpoint.handler(post(payload, { configId: '5', pixelId: '1956079995371430', businessId: '984906337826445' }))
-        assert.equal(res.status, 200)
+        const chosen = await selectPixel(requestOf(payload), { id: 5, site: 9, accessToken: 'page-token' }, '1956079995371430', '984906337826445')
+        assert.deepEqual(chosen, { ok: true, name: 'Avrilbeetails' })
         assert.deepEqual(updates, [{ pixelId: '1956079995371430', pixelEnabled: true, businessManagerId: '984906337826445' }])
     })
 
     it('saves no business when none, or no business ID, is given', async () => {
         stubPixel()
         const { payload, updates } = fakePayload({ id: 5, site: 9, accessToken: 'page-token' })
-        await metaOAuthSelectPixelEndpoint.handler(post(payload, { configId: '5', pixelId: '1956079995371430' }))
-        await metaOAuthSelectPixelEndpoint.handler(post(payload, { configId: '5', pixelId: '1956079995371430', businessId: 'x"; drop' }))
+        await selectPixel(requestOf(payload), { id: 5, site: 9, accessToken: 'page-token' }, '1956079995371430')
+        await selectPixel(requestOf(payload), { id: 5, site: 9, accessToken: 'page-token' }, '1956079995371430', 'x"; drop')
         assert.deepEqual(updates, [
             { pixelId: '1956079995371430', pixelEnabled: true },
             { pixelId: '1956079995371430', pixelEnabled: true },
@@ -72,9 +72,10 @@ describe('syncing products', () => {
     it('refuses a site with no website address, saying what to add, and asks Meta nothing', async () => {
         const asked = stubPixel()
         const { payload } = fakePayload(config)
-        const res = await metaCatalogSyncEndpoint.handler(post(payload, { configId: '5' }))
-        assert.equal(res.status, 400)
-        assert.match(((await res.json()) as { error: string }).error, /no website address.*Add the Website URL/s)
+        const synced = await syncCatalog(requestOf(payload), { ...config })
+        assert.equal(synced.ok, false)
+        assert.match(synced.ok ? '' : synced.error, /no website address.*Add the Website URL/s)
+        assert.equal(synced.ok ? 0 : synced.status, 400)
         assert.equal(asked.length, 0)
     })
 })
