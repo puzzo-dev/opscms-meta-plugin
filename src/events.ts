@@ -1,5 +1,3 @@
-import type { Config } from 'payload'
-
 /** The names of what the plugin reports about a site's WhatsApp templates. A workflow stores the name, so one is never renamed. */
 export const EVENTS = {
     NEEDS_ATTENTION: 'meta.template.needs_attention',
@@ -17,16 +15,3 @@ export const metaEvents = [
     { name: EVENTS.QUALITY_CHANGED, label: 'WhatsApp Template Quality Changed', meaning: 'Meta changed a WhatsApp message\'s quality rating.' },
     { name: EVENTS.COMPONENTS_CHANGED, label: 'WhatsApp Template Components Changed', meaning: 'Meta changed the parts of a WhatsApp message.' },
 ]
-
-/**
- * The config's `custom` with the plugin's events in the platform's list (`workflowEvents`). An entry already there for one of them is replaced.
- * A platform that keeps no such list ignores it.
- */
-export function customWithEvents(custom: Config['custom']): NonNullable<Config['custom']> {
-    const listed = (custom?.workflowEvents ?? []) as Array<{ name: string }>
-    const declared = metaEvents.map((event) => ({ ...event, raisedBy: 'meta-ads' }))
-    return {
-        ...custom,
-        workflowEvents: [...listed.filter((entry) => !declared.some((event) => event.name === entry.name)), ...declared],
-    }
-}

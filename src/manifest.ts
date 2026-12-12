@@ -22,7 +22,7 @@ export const metaManifest = definePluginManifest({
                 'The platform\'s Meta app (App ID, secret, webhook token, Threads app) is asked of the platform. The plugin keeps no copy and reads none from the server\'s environment.',
                 'The plugin asks the shop (E-Commerce) for the shop\'s currency and for the products in a bundle\'s variant. It reads none of the shop\'s records except the products it sends to the catalogue.',
                 'Removed: the endpoints the panel used (`/meta-oauth/pages`, `/select-page`, `/pixels`, `/select-pixel`, `/disconnect`, `/me`, `/meta-catalog/catalogs`, `/create`, `/select`, `/sync`, `/meta-whatsapp/*`, `/meta-fbe/uninstall`). They served only the admin\'s own panels, which are now screens and actions. The plugin no longer takes a timezone or currency option for "Set up with Meta": the timezone is Africa/Lagos and the currency the shop\'s.',
-                'The plugin creates its tables when installed (migration meta-ads:20261212_110000_create_tables). A site that has them already keeps them. The unused column `meta_config.catalog_item_url_template` is dropped.',
+                'The plugin creates its tables when installed (migration meta-ads:20261212_120000_create_tables). A site that has them already keeps them. The unused column `meta_config.catalog_item_url_template` is dropped.',
             ],
         },
         {

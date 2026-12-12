@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0
+
+- **The plugin is installed from the Plugins page.** It is no longer part of the platform, so an update does not need a deploy. It needs a platform that installs plugin bundles (opscms-sdk 0.2.0).
+- **The panels are drawn by the platform.** The connect panel, the Pixel list, the catalogue panel, the Threads panel, "Set up with Meta" and the "Continue with Facebook" button are screens of the plugin. When you log in with Facebook and there is exactly one Page, catalogue, Pixel or WhatsApp number to choose, it is chosen for you once the login window closes. If the login ends in the same tab, press "Use this Page" yourself.
+- **Tokens are encrypted under the site's own key.** Tokens saved before are moved by the platform's re-key script. The plugin cannot read one until then, and a site with such a token logs in with Facebook again.
+- **The platform's Meta app** (App ID, secret, webhook token, Threads app) is asked of the platform. The plugin reads none from the server's environment.
+- **The shop is asked, not read.** The plugin asks the shop for the shop's currency and for the products in a bundle's variant.
+- **Removed:** the endpoints the old panels used (`/meta-oauth/pages`, `/select-page`, `/pixels`, `/select-pixel`, `/disconnect`, `/me`, `/meta-catalog/catalogs`, `/create`, `/select`, `/sync`, `/meta-whatsapp/*`, `/meta-fbe/uninstall`). They are now actions of the screens.
+- **Removed:** the timezone and currency options of "Set up with Meta". The timezone is Africa/Lagos and the currency is the shop's.
+- **The plugin makes its tables when installed.** A site that has them keeps them. The unused column `meta_config.catalog_item_url_template` is dropped.
+
 ## 0.12.0
 
 - The plugin names its own events and declares them to the platform, which offers them to workflows from the plugin itself.
