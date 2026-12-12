@@ -1,11 +1,14 @@
+import '../support/installAtLoad'
 import assert from 'node:assert/strict'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 
-import { createMetaFbeStartEndpoint, metaFbeManageEndpoint, metaFbeUninstallEndpoint } from '../../src/endpoints/metaBusinessExtension.js'
-import { metaOAuthCallbackEndpoint, metaOAuthDisconnectEndpoint } from '../../src/endpoints/metaOAuth.js'
+import { disconnect, uninstallBusinessExtension } from '../../src/connect/service'
+import { metaFbeManageEndpoint, metaFbeStartEndpoint } from '../../src/endpoints/metaBusinessExtension.js'
+import { metaOAuthCallbackEndpoint } from '../../src/endpoints/metaOAuth.js'
 import { fbeStateValue } from '../../src/fbe/setup.js'
-import { setShopCurrencyProvider } from '../../src/sync/shopCurrency.js'
-import { setMetaAppProvider, signOAuthState } from '../../src/utils/metaCrypto.js'
+import { signOAuthState } from '../../src/utils/oauthState'
+import { platformApps, resetFakePlatform } from '../support/fakePlatform'
+import { shopOffers } from '../support/shopStub'
 
 /**
  * "Set up with Meta" from the first click to the saved Pixel, with Meta answered here. The points: Meta's window is opened for
@@ -76,12 +79,13 @@ const request = (payload: unknown, extra: Record<string, unknown>) => ({ payload
 
 beforeEach(() => {
     process.env.PAYLOAD_PUBLIC_SERVER_URL = SERVER
-    setMetaAppProvider(() => APP)
+    platformApps.meta = APP
+    shopOffers({})
 })
 
 afterEach(() => {
     globalThis.fetch = originalFetch
-    setMetaAppProvider(null)
+    resetFakePlatform()
     if (originalServer === undefined) delete process.env.PAYLOAD_PUBLIC_SERVER_URL
     else process.env.PAYLOAD_PUBLIC_SERVER_URL = originalServer
 })
@@ -89,7 +93,7 @@ afterEach(() => {
 describe('GET /meta-fbe/start', () => {
     it('opens Meta\'s window for this site, back to the callback the Meta app already lists', async () => {
         const { payload } = fakePayload({ id: 5, site: 12, label: 'Acme — Meta' })
-        const res = await createMetaFbeStartEndpoint().handler(request(payload, { query: { configId: '5', popup: '1' } }))
+        const res = await metaFbeStartEndpoint.handler(request(payload, { query: { configId: '5', popup: '1' } }))
         assert.equal(res.status, 302)
         const url = new URL(res.headers.get('location') ?? '')
         assert.equal(url.hostname, 'www.facebook.com')
@@ -103,29 +107,20 @@ describe('GET /meta-fbe/start', () => {
     })
 
     it("tells Meta the shop's own currency", async () => {
-        setShopCurrencyProvider(async () => 'GHS')
+        shopOffers({ 'commerce.shopCurrency': async () => 'GHS' })
         const { payload } = fakePayload({ id: 5, site: 12, label: 'Acme — Meta' })
-        const res = await createMetaFbeStartEndpoint().handler(request(payload, { query: { configId: '5' } }))
-        setShopCurrencyProvider(undefined)
+        const res = await metaFbeStartEndpoint.handler(request(payload, { query: { configId: '5' } }))
         const extras = JSON.parse(new URL(res.headers.get('location') ?? '').searchParams.get('extras') ?? '{}')
         assert.equal(extras.setup.currency, 'GHS')
     })
 
-    it('uses the timezone and currency the host gives', async () => {
-        const { payload } = fakePayload({ id: 5, site: 12 })
-        const res = await createMetaFbeStartEndpoint({ timezone: 'Europe/London', currency: 'GBP' }).handler(request(payload, { query: { configId: '5' } }))
-        const extras = JSON.parse(new URL(res.headers.get('location') ?? '').searchParams.get('extras') ?? '{}')
-        assert.equal(extras.setup.timezone, 'Europe/London')
-        assert.equal(extras.setup.currency, 'GBP')
-    })
-
     it('refuses without the platform\'s Meta app, and someone without a role', async () => {
         const { payload } = fakePayload({ id: 5, site: 12 })
-        setMetaAppProvider(() => null)
-        assert.equal((await createMetaFbeStartEndpoint().handler(request(payload, { query: { configId: '5' } }))).status, 400)
-        setMetaAppProvider(() => APP)
+        delete platformApps.meta
+        assert.equal((await metaFbeStartEndpoint.handler(request(payload, { query: { configId: '5' } }))).status, 400)
+        platformApps.meta = APP
         const anonymous = { payload, user: null, query: { configId: '5' } } as never
-        assert.equal((await createMetaFbeStartEndpoint().handler(anonymous)).status, 403)
+        assert.equal((await metaFbeStartEndpoint.handler(anonymous)).status, 403)
     })
 })
 
@@ -145,7 +140,7 @@ describe('the callback, for a Business Extension round trip', () => {
         assert.equal(updates[0].data.pixelId, '999000')
         assert.equal(updates[0].data.pixelEnabled, true)
         assert.equal(updates[0].data.businessManagerId, '777')
-        assert.equal(updates[0].data.capiAccessToken, 'system-token')
+        assert.equal(updates[0].data.capiAccessToken, 'enc:system-token', 'kept encrypted by the platform, under the site\'s key')
         // The Facebook login's fields are not touched.
         assert.equal('accessToken' in updates[0].data, false)
         assert.equal('authMethod' in updates[0].data, false)
@@ -192,16 +187,15 @@ describe('the callback, for a Business Extension round trip', () => {
     })
 })
 
-describe('POST /meta-fbe/uninstall and GET /meta-fbe/manage', () => {
-    const installed = () => ({ id: 5, site: 12, fbeExternalBusinessId: 'opscms-cms-example-test-site-12', capiAccessToken: 'system-token', pixelId: '999000', pixelEnabled: true, accessToken: 'page-token' })
+describe('removing the Business Extension, and GET /meta-fbe/manage', () => {
+    const installed = () => ({ id: 5, site: 12, fbeExternalBusinessId: 'opscms-cms-example-test-site-12', capiAccessToken: 'enc:system-token', pixelId: '999000', pixelEnabled: true, accessToken: 'enc:page-token' })
 
     it('removes the installation at Meta and clears what it saved, not the Facebook login', async () => {
         const calls = stubMeta()
         const { payload, updates } = fakePayload(installed())
-        const res = await metaFbeUninstallEndpoint.handler(request(payload, { json: async () => ({ configId: '5' }) }))
-        const body = await res.json() as Record<string, unknown>
+        const body = await uninstallBusinessExtension(request(payload, {}), { ...installed() })
         assert.equal(body.ok, true)
-        assert.equal(body.warning, null)
+        assert.equal(body.ok && body.warning, null)
         const removed = calls.find((call) => call.method === 'DELETE')
         assert.ok(removed)
         assert.match(removed.url, /fbe_external_business_id=opscms-cms-example-test-site-12/)
@@ -212,8 +206,8 @@ describe('POST /meta-fbe/uninstall and GET /meta-fbe/manage', () => {
     it('still clears it here when Meta does not confirm, and says so', async () => {
         stubMeta({ deleteOk: false })
         const { payload, updates } = fakePayload(installed())
-        const body = await (await metaFbeUninstallEndpoint.handler(request(payload, { json: async () => ({ configId: '5' }) }))).json() as Record<string, unknown>
-        assert.match(String(body.warning), /Meta did not confirm/)
+        const body = await uninstallBusinessExtension(request(payload, {}), { ...installed() })
+        assert.match(String(body.ok && body.warning), /Meta did not confirm/)
         assert.equal(updates[0].data.fbeExternalBusinessId, null)
     })
 
@@ -230,8 +224,10 @@ describe('POST /meta-fbe/uninstall and GET /meta-fbe/manage', () => {
 describe('Disconnect (the Facebook login) with a Business Extension Pixel', () => {
     it('keeps the Pixel and its business', async () => {
         stubMeta()
-        const { payload, updates } = fakePayload({ id: 5, site: 12, fbeExternalBusinessId: 'x', pixelId: '999000', pixelEnabled: true, businessManagerId: '777', accessToken: 'page-token' })
-        await metaOAuthDisconnectEndpoint.handler(request(payload, { json: async () => ({ configId: '5' }) }))
+        const config = { id: 5, site: 12, fbeExternalBusinessId: 'x', pixelId: '999000', pixelEnabled: true, businessManagerId: '777', accessToken: 'enc:page-token' }
+        const { payload, updates } = fakePayload(config)
+        const cleared = await disconnect(request(payload, {}), { ...config })
+        assert.equal(cleared.ok, true)
         assert.equal('pixelId' in updates[0].data, false)
         assert.equal('pixelEnabled' in updates[0].data, false)
         assert.equal(updates[0].data.accessToken, null)
