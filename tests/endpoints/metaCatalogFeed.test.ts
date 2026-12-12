@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { beforeEach, describe, it } from 'node:test'
 import type { PayloadRequest } from 'payload'
 
 import { metaCatalogFeedEndpoint } from '../../src/endpoints/metaCatalogFeed.js'
+import { shopOffers } from '../support/shopStub'
+
+// The prices are in the currency of the site's shop, which the shop plugin says.
+beforeEach(() => shopOffers({ 'commerce.shopCurrency': async () => 'NGN' }))
 
 /**
  * The catalog feed publishes a site's products to Meta as a CSV that Meta
@@ -92,6 +96,22 @@ describe('metaCatalogFeed — request validation', () => {
         const res = await run(req)
         assert.equal(res.status, 400)
         assert.match(((await res.json()) as { error: string }).error, /Add the Website URL/)
+    })
+})
+
+describe('metaCatalogFeed — currency', () => {
+    it('is refused for a site with no shop, since there is no currency to price in', async () => {
+        shopOffers({})
+        const { req } = makeReq({ site: SITE.slug, config: CONFIG, items: [{ id: 1, title: 'A', price: 10, slug: 'a' }] })
+        const res = await run(req)
+        assert.equal(res.status, 409)
+        assert.match(((await res.json()) as { error: string }).error, /no shop/)
+    })
+
+    it('uses the currency the shop gives', async () => {
+        shopOffers({ 'commerce.shopCurrency': async () => 'GHS' })
+        const { req } = makeReq({ site: SITE.slug, config: CONFIG, items: [{ id: 1, title: 'A', price: 10, slug: 'a' }] })
+        assert.match(await (await run(req)).text(), /10\.00 GHS/)
     })
 })
 

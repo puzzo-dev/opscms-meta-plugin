@@ -67,7 +67,7 @@ If the login ends in the same tab instead of the window, press **Use this Page**
 
 **Product links.** Every product in the catalogue links to `<Website URL>/item/<number>`. The site needs its Website URL, and the shop must answer that address.
 
-**The shop.** The plugin asks the shop, when one is installed, for the shop's currency and for the products in a bundle's variant. A site with no shop sends no prices. Each bundle variant gets a product set in the catalogue. Only sets the plugin made are changed or removed.
+**The shop.** The plugin asks the shop, when one is installed, for the shop's currency and for the products in a bundle's variant. A site with no shop sends no prices, and no currency is guessed: an event goes without its value, and the feed and catalogue leave the products out. Each bundle variant gets a product set in the catalogue. Only sets the plugin made are changed or removed.
 
 ---
 

@@ -14,8 +14,8 @@ export const FBE_SCOPES = ['manage_business_extension', 'ads_management', 'ads_r
 /** What the server token for the Conversions API may do. */
 export const FBE_SYSTEM_TOKEN_SCOPES = ['manage_business_extension', 'ads_management'].join(',')
 
-/** The default business details Meta requires; a host passes others in the plugin options. */
-export const FBE_DEFAULTS = { timezone: 'Africa/Lagos', currency: 'NGN' } as const
+/** The default business details Meta requires. The currency is the site's shop's, and is not defaulted. */
+export const FBE_DEFAULTS = { timezone: 'Africa/Lagos' } as const
 
 /** The prefix the signed `state` carries for a Business Extension round trip, so the one callback address serves both flows. */
 const STATE_PREFIX = 'fbe-'
@@ -61,7 +61,8 @@ export interface FbeDialogInput {
     externalBusinessId: string
     businessName: string
     timezone: string
-    currency: string
+    /** The currency of the site's shop. Left out of what Meta is told when the site has no shop. */
+    currency?: string
     /** A Pixel the site already has: Meta offers it first. */
     pixelId?: string
     /** A business the site is already connected to: Meta offers it first. */
@@ -73,7 +74,7 @@ export function fbeExtras(input: Pick<FbeDialogInput, 'externalBusinessId' | 'bu
     const setup: Record<string, string> = {
         external_business_id: input.externalBusinessId,
         timezone: input.timezone,
-        currency: input.currency,
+        ...(input.currency ? { currency: input.currency } : {}),
         business_vertical: 'ECOMMERCE',
         channel: 'CONVERSIONS_API',
     }

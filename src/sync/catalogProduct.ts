@@ -108,12 +108,13 @@ export function toCatalogItem(
     if (!title || price === undefined || price === null || price === '') return null
     const amount = Number(price)
     if (!Number.isFinite(amount)) return null
-
+    // A price is told with its currency, which is the shop's. With none known the item is left out rather than priced in a guess.
+    if (!options.currency) return null
+    const currency = options.currency.toUpperCase()
 
     const rawDescription = firstDefined(doc.description, doc.excerpt, doc.body)
     const description = rawDescription ? stripHtml(plainText(rawDescription)).slice(0, 5000) : title
     const available = doc.available === undefined ? true : Boolean(doc.available)
-    const currency = (options.currency || 'NGN').toUpperCase()
     const image = resolveImageUrl(firstDefined(doc.image, doc.featuredImage, doc.photo), options.serverUrl)
 
     const item: CatalogItemData = {

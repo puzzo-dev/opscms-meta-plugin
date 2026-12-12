@@ -9,6 +9,7 @@
 - **The shop is asked, not read.** The plugin asks the shop for the shop's currency and for the products in a bundle's variant.
 - **Removed:** the endpoints the old panels used (`/meta-oauth/pages`, `/select-page`, `/pixels`, `/select-pixel`, `/disconnect`, `/me`, `/meta-catalog/catalogs`, `/create`, `/select`, `/sync`, `/meta-whatsapp/*`, `/meta-fbe/uninstall`). They are now actions of the screens.
 - **Removed:** the timezone and currency options of "Set up with Meta". The timezone is Africa/Lagos and the currency is the shop's.
+- **No currency is guessed.** Version 0.11.1 used naira when it could not read the shop's currency. Now the shop plugin's currency is used when the site has a shop, and otherwise: the catalogue feed answers that the site has no shop (409), a catalogue item is left out rather than priced, "Set up with Meta" does not tell Meta a currency, and a conversion event is sent without its value (the log says why), because Meta refuses a value with no currency.
 - **The plugin makes its tables when installed.** A site that has them keeps them. The unused column `meta_config.catalog_item_url_template` is dropped.
 
 ## 0.12.0

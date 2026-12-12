@@ -102,7 +102,7 @@ describe('GET /meta-fbe/start', () => {
         const extras = JSON.parse(url.searchParams.get('extras') ?? '{}')
         assert.equal(extras.setup.external_business_id, 'opscms-cms-example-test-site-12')
         assert.equal(extras.setup.timezone, 'Africa/Lagos')
-        assert.equal(extras.setup.currency, 'NGN')
+        assert.equal(extras.setup.currency, undefined, 'a site with no shop is not told a currency of a guess')
         assert.equal(extras.business_config.business.name, 'Acme Storefront')
     })
 

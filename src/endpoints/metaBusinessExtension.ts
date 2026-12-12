@@ -95,7 +95,7 @@ export const metaFbeStartEndpoint: Endpoint = {
             externalBusinessId,
             businessName: await siteNameFor(req.payload, config),
             timezone: FBE_DEFAULTS.timezone,
-            currency: (await siteCurrency(req.payload, config)) || FBE_DEFAULTS.currency,
+            currency: await siteCurrency(req.payload, config),
             pixelId: typeof config.pixelId === 'string' && config.pixelId ? config.pixelId : undefined,
             businessManagerId: typeof config.businessManagerId === 'string' && config.businessManagerId ? config.businessManagerId : undefined,
         })

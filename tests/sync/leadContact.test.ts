@@ -118,7 +118,8 @@ describe('the workflow step', () => {
         assert.equal(await send({ doc: { id: 1 } }, { currency: '{{doc.nothing}}' }), 'GHS', 'an unfilled {{name}} is not a currency')
         assert.equal(await send({ doc: { id: 1, currency: 'USD' } }, { currency: 'eur' }), 'EUR', 'what the step names comes first')
         shopOffers({})
-        assert.equal(await send({ doc: { id: 1 } }), 'NGN', 'no shop installed')
+        assert.equal(await send({ doc: { id: 1 } }), undefined, 'no shop installed: no currency is guessed')
+        assert.equal(((sent[0]!.data as Array<{ custom_data?: Record<string, unknown> }>)[0]!.custom_data ?? {}).value, undefined, 'and the event goes without a value, which Meta would refuse alone')
     })
 
     it('uses what the step names when the workflow has it, and the form when it names something the workflow does not have', async () => {

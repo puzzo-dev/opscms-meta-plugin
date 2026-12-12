@@ -22,7 +22,7 @@ describe('toCatalogItem', () => {
             price: 4500,
             available: true,
             image: { url: 'https://cdn.example/ofada.jpg' },
-        }, { website, serverUrl: 'https://cms.example', brand: 'That Ofada Girl' })
+        }, { website, serverUrl: 'https://cms.example', brand: 'That Ofada Girl', currency: 'NGN' })
 
         assert.deepEqual(item, {
             id: '12',
@@ -41,10 +41,15 @@ describe('toCatalogItem', () => {
         assert.equal(toCatalogItem({ id: 1, title: 'No price' }, { website, serverUrl: '' }), null)
     })
 
+    it('leaves an item out when no currency is known, rather than pricing it in a guess', () => {
+        assert.equal(toCatalogItem({ id: 2, title: 'Priced', price: 10 }, { website, serverUrl: '' }), null)
+        assert.equal(toCatalogItem({ id: 2, title: 'Priced', price: 10 }, { website, serverUrl: '', currency: 'ghs' })?.price, '10.00 GHS')
+    })
+
     it('reads a localized title', () => {
         const item = toCatalogItem(
             { id: 3, name: { en: 'Growth plan' }, slug: 'growth', price: 20 },
-            { website, serverUrl: '' },
+            { website, serverUrl: '', currency: 'NGN' },
         )
         assert.equal(item?.title, 'Growth plan')
     })
@@ -52,7 +57,7 @@ describe('toCatalogItem', () => {
     it('marks an unavailable item out of stock', () => {
         const item = toCatalogItem(
             { id: 4, title: 'Sold out', slug: 'sold-out', price: 1, available: false },
-            { website, serverUrl: '' },
+            { website, serverUrl: '', currency: 'NGN' },
         )
         assert.equal(item?.availability, 'out of stock')
     })

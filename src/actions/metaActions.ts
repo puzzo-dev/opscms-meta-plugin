@@ -30,13 +30,14 @@ const codeOf = (value: unknown): string | undefined => (typeof value === 'string
 
 /**
  * The currency of an event's value, so nobody has to type it: what the step names, when it names one; else the currency of what the workflow is about (an order
- * keeps the one it was sold in, a payment says its own); else the shop's. Naira when the host cannot say.
+ * keeps the one it was sold in, a payment says its own); else the shop's (asked of the shop plugin, when the site has one). Undefined when nothing says: no
+ * currency is guessed.
  */
-async function currencyFor(payload: Parameters<typeof currencyOfShop>[0], context: Record<string, unknown>, named: unknown): Promise<string> {
+async function currencyFor(payload: Parameters<typeof currencyOfShop>[0], context: Record<string, unknown>, named: unknown): Promise<string | undefined> {
     const known = codeOf(named ? resolveValue(String(named), context) : undefined) ?? codeOf(dottedPathLookup(context, 'doc.currency')) ?? codeOf(context.currency)
     if (known) return known
     const siteId = context.workflowSiteId as string | number | undefined
-    return (siteId == null ? undefined : codeOf(await currencyOfShop(payload, siteId))) ?? 'NGN'
+    return siteId == null ? undefined : codeOf(await currencyOfShop(payload, siteId))
 }
 
 // ── meta-conversion-event ───────────────────────────────────────────────────
@@ -47,7 +48,7 @@ async function currencyFor(payload: Parameters<typeof currencyOfShop>[0], contex
 //
 // step.event_name        — Meta standard event name (e.g. "Lead", "Purchase")
 // step.value              — numeric value, supports {{var}}
-// step.currency           — optional 3-letter currency code, supports {{var}}; left empty it is the order's, else the shop's (see currencyFor)
+// step.currency           — optional 3-letter currency code, supports {{var}}; left empty it is the order's, else the shop's; with none known the event is sent without a value (see currencyFor)
 // step.content_name       — supports {{var}}
 // step.event_source_url   — supports {{var}}
 // step.email / step.phone — supports {{var}}, e.g. {{doc.email}} from a form submission.
@@ -83,8 +84,14 @@ export async function metaConversionEventHandler(ctx: any): Promise<any> {
 
     const customData: Record<string, unknown> = {}
     if (numericValue !== undefined && !Number.isNaN(numericValue)) {
-        customData.value = numericValue
-        customData.currency = await currencyFor(payload, workflowContext, step.currency)
+        // Meta refuses a value that has no currency, so with none known the event goes without a value, and the log says why.
+        const currency = await currencyFor(payload, workflowContext, step.currency)
+        if (currency) {
+            customData.value = numericValue
+            customData.currency = currency
+        } else {
+            payload.logger.warn(`[Meta] ${eventName} for ${siteSlug} is sent without its value: no currency is named, and neither the record nor a shop on the site gives one.`)
+        }
     }
     if (contentName) customData.content_name = contentName
 

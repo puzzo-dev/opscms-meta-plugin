@@ -110,7 +110,9 @@ export const metaCatalogFeedEndpoint: Endpoint = {
             return Response.json({ error: `Failed to query collection "${sourceCollection}"` }, { status: 500 })
         }
 
-        const currency = (await currencyOfShop(req.payload, siteId)) ?? 'NGN'
+        const currency = await currencyOfShop(req.payload, siteId)
+        // A price needs its currency, and the currency is the shop's. Without a shop there is nothing to price.
+        if (!currency) return Response.json({ error: 'This site has no shop, so there is no currency to price the catalogue in.' }, { status: 409 })
         const header = ['id', 'title', 'description', 'availability', 'condition', 'price', 'link', 'image_link']
         const rows: string[] = [header.join(',')]
 
