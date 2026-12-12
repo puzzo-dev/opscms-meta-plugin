@@ -1,72 +1,7 @@
 {
   "name": "opscms-meta-plugin",
-  "version": "0.12.0",
-  "description": "Payload CMS plugin for connecting multi-tenant sites to Meta's network (Facebook Pixel + Conversions API, Facebook/Instagram Commerce Catalog, WhatsApp Business Cloud API). Modular per-channel, per-site — nothing hardcoded to one product line.",
-  "main": "dist/index.js",
-  "module": "dist/index.mjs",
-  "types": "dist/index.d.ts",
-  "exports": {
-    ".": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/index.js"
-      }
-    },
-    "./components/MetaLoginButton": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/MetaLoginButton/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/MetaLoginButton/index.js"
-      }
-    },
-    "./components/MetaConnectPanel": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/MetaConnectPanel/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/MetaConnectPanel/index.js"
-      }
-    },
-    "./components/MetaPixelSelect": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/MetaPixelSelect/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/MetaPixelSelect/index.js"
-      }
-    },
-    "./components/ThreadsConnectPanel": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/ThreadsConnectPanel/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/ThreadsConnectPanel/index.js"
-      }
-    },
-    "./components/MetaCatalogSync": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/MetaCatalogSync/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/MetaCatalogSync/index.js"
-      }
-    }
-  },
+  "version": "1.0.0",
+  "description": "Meta for an OpsCMS platform: connects a site to its Facebook Page, Instagram, Pixel and Conversions API, Commerce catalogue, WhatsApp Business and Threads.",
   "files": [
     "dist",
     "icon.svg",
@@ -74,38 +9,33 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/components/MetaConnectPanel/index.tsx src/components/MetaPixelSelect/index.tsx src/components/ThreadsConnectPanel/index.tsx src/components/MetaCatalogSync/index.tsx src/components/MetaLoginButton/index.tsx --format cjs,esm --dts --clean --out-dir dist",
-    "dev": "tsup src/index.ts src/components/MetaConnectPanel/index.tsx src/components/MetaPixelSelect/index.tsx src/components/ThreadsConnectPanel/index.tsx src/components/MetaCatalogSync/index.tsx --format cjs,esm --dts --watch --out-dir dist",
+    "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test 'tests/**/*.test.ts'",
-    "lint": "eslint src",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
     "payload",
     "payloadcms",
+    "payload-plugin",
+    "opscms",
     "meta",
     "facebook",
     "instagram",
-    "whatsapp",
-    "cms",
-    "plugin"
+    "whatsapp"
   ],
   "author": "IVarse",
   "license": "MIT",
-  "peerDependencies": {
-    "@payloadcms/ui": "^3.84.1 || ^3.86.0",
-    "payload": "^3.0.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
-  },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "@types/react": "^19.0.0",
-    "next": "16.4.6",
+    "opscms-sdk": "file:../opscms-sdk",
     "payload": "^3.0.0",
     "tsup": "^8.0.0",
     "tsx": "^4.0.0",
     "typescript": "^5.7.0"
+  },
+  "opscms": {
+    "plugin": true,
+    "bundle": "dist/plugin.js"
   }
 }
