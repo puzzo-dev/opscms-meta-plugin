@@ -1,7 +1,7 @@
 import { getMetaCredentials } from '../utils/metaCredentials'
 import { sendConversionEvent } from '../sync/conversionsApi'
 import { contactFromContext, hashContact, isFilledIn } from '../sync/leadContact'
-import { currencyOfShop } from '../sync/shopCurrency'
+import { currencyOfShop } from '../shop'
 
 // ── Shared value resolution ─────────────────────────────────────────────────
 // Same {{key}} / {{nested.path}} substitution as opscms-erpnext-plugin's

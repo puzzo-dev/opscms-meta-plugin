@@ -1,27 +1,16 @@
-import type { CollectionConfig, CollectionAfterChangeHook, FieldAccess } from 'payload'
-import {
-    siteScopedCreate, siteScopedDelete, siteScopedRead, siteScopedUpdate
-} from '../access/roles';
-import { organizationField } from '../fields/organizationField';
-import { defaultOrganizationId, defaultSiteId, pinnedOrganizationValue, pinnedSiteValue } from '../fields/tenantDefaults';
-import { encryptCredential, decryptCredential } from '../utils/metaCrypto';
-import { getUserOrgId, getUserWithRole, asCollectionSlug } from '../types';
-
-/**
- * Field-level guard: only admins/super-admins (or trusted server calls using
- * overrideAccess) may set the Meta App Secret / Access Token. Editors can still
- * see the (masked) config, but must not be able to rotate credentials or exfiltrate
- * them by pointing the connection at something else — same reasoning as
- * opscms-erpnext-plugin's adminOrAboveField.
- */
-const adminOrAboveField: FieldAccess = ({ req }) =>
-    ['super-admin', 'admin'].includes(getUserWithRole(req?.user)?.role ?? '')
+import type { CollectionConfig, CollectionAfterChangeHook } from 'payload'
+import { access } from 'opscms-sdk'
+import { adminOrAboveField, organizationField, siteField } from '../access'
+import { encryptCredentialForSite, decryptCredential } from '../utils/credentials'
+import { asCollectionSlug } from '../types'
 
 // ── Credential encryption hooks (reused by accessToken, oauthUserAccessToken, threadsAccessToken) ──
 
-async function encryptBeforeChange({ value, originalDoc, field, req }: { value: unknown; originalDoc?: Record<string, unknown>; field: { name: string }, req: any }) {
+async function encryptBeforeChange({ value, originalDoc, data, field, req }: { value: unknown; originalDoc?: Record<string, unknown>; data?: Record<string, unknown>; field: { name: string }, req: any }) {
+    // The token belongs to a site, so the platform encrypts it under that site's own key.
+    const site = data?.site ?? originalDoc?.site
     if (typeof value === 'string' && value && !value.startsWith('••••')) {
-        return encryptCredential(value)
+        return encryptCredentialForSite(req.payload, site, value)
     }
     if (typeof value === 'string' && value.startsWith('••••')) {
         // `previousDoc` is only ever populated in afterChange hooks — Payload's
@@ -41,7 +30,7 @@ async function encryptBeforeChange({ value, originalDoc, field, req }: { value: 
         }) as Record<string, unknown>;
 
         const decrypted = rawConfig[field.name];
-        return decrypted && typeof decrypted === 'string' ? encryptCredential(decrypted) : value;
+        return decrypted && typeof decrypted === 'string' ? await encryptCredentialForSite(req.payload, site, decrypted) : value;
     }
     return value
 }
@@ -148,10 +137,10 @@ export const MetaConfig: CollectionConfig = {
         description: 'Connect this site to Meta (Facebook/Instagram/WhatsApp). Enable only the channels this site needs.',
     },
     access: {
-        read: siteScopedRead(),
-        create: siteScopedCreate(),
-        update: siteScopedUpdate(),
-        delete: siteScopedDelete(),
+        read: access.siteScopedRead(),
+        create: access.siteScopedCreate,
+        update: access.siteScopedUpdate(),
+        delete: access.siteScopedDelete(),
     },
     hooks: {
         afterChange: [
@@ -179,68 +168,11 @@ export const MetaConfig: CollectionConfig = {
             required: true,
             admin: { description: 'Friendly name, e.g. "That Ofada Girl — Meta"' },
         },
-        organizationField({
-            defaultValue: ({ user }) => defaultOrganizationId(user) ?? undefined,
-            admin: {
-                description: 'Choose the organization first. The site list below only includes sites that belong to it.',
-            },
-            hooks: {
-                beforeValidate: [async ({ req, value, siblingData }) => {
-                    const account = getUserWithRole(req.user)
-                    if (account && account.role !== 'super-admin' && getUserOrgId(account) != null) {
-                        return pinnedOrganizationValue(req.user, value, null)
-                    }
-                    const siteRef = (siblingData as { site?: unknown } | undefined)?.site
-                    const siteId = siteRef && typeof siteRef === 'object'
-                        ? (siteRef as { id?: string | number }).id
-                        : siteRef
-                    if (typeof siteId !== 'string' && typeof siteId !== 'number') {
-                        return pinnedOrganizationValue(req.user, value, null)
-                    }
-                    try {
-                        const site = await req.payload.findByID({
-                            collection: asCollectionSlug('sites'),
-                            id: siteId,
-                            depth: 0,
-                            overrideAccess: true,
-                        }) as { organization?: unknown }
-                        const orgRef = site?.organization
-                        const orgId = orgRef && typeof orgRef === 'object'
-                            ? (orgRef as { id?: string | number }).id
-                            : orgRef
-                        const resolved = typeof orgId === 'string' || typeof orgId === 'number' ? orgId : null
-                        return pinnedOrganizationValue(req.user, value, resolved)
-                    } catch {
-                        return pinnedOrganizationValue(req.user, value, null)
-                    }
-                }],
-            },
-        }),
+        organizationField(),
         {
             type: 'row',
             fields: [
-                {
-                    name: 'site',
-                    type: 'relationship',
-                    relationTo: 'sites',
-                    required: true,
-                    defaultValue: ({ user }) => defaultSiteId(user) ?? undefined,
-                    filterOptions: ({ data }) => {
-                        const orgRef = (data as { organization?: unknown } | undefined)?.organization
-                        const orgId = orgRef && typeof orgRef === 'object'
-                            ? (orgRef as { id?: string | number }).id
-                            : orgRef
-                        if (typeof orgId !== 'string' && typeof orgId !== 'number') return false
-                        return { organization: { equals: orgId } }
-                    },
-                    hooks: {
-                        beforeValidate: [({ req, value }) => pinnedSiteValue(req.user, value)],
-                    },
-                    admin: {
-                        description: 'A site in the organization above. Filled from your account when you have one site.',
-                        width: '70%',
-                    },
-                },
+                siteField('The site this Meta connection belongs to (one per site)'),
                 {
                     name: 'isActive',
                     type: 'checkbox',
@@ -249,19 +181,6 @@ export const MetaConfig: CollectionConfig = {
                 },
             ],
         },
-        {
-            name: 'metaTenantDefaults',
-            type: 'ui',
-            admin: {
-                components: {
-                    Field: {
-                        path: 'opscms-meta-plugin/components/MetaConnectPanel',
-                        exportName: 'MetaTenantDefaults',
-                    },
-                },
-            },
-        },
-
         {
             type: 'tabs',
             tabs: [
@@ -273,6 +192,8 @@ export const MetaConfig: CollectionConfig = {
                         {
                             name: 'accessToken',
                             type: 'text',
+                            // Marked so the platform hides it in the activity log and moves it under the site's own key when asked.
+                            custom: { opscmsSecret: true },
                             // Deliberately optional, not just conditionally required. authMethod
                             // is read-only and only ever flips to 'oauth' *after* a successful
                             // Connect to Meta Business flow — which itself requires this document
@@ -292,8 +213,8 @@ export const MetaConfig: CollectionConfig = {
                             },
                             hooks: {
                                 beforeChange: [
-                                    async ({ value, originalDoc, req }) =>
-                                        await encryptBeforeChange({ value, originalDoc, field: { name: 'accessToken' }, req }),
+                                    async ({ value, originalDoc, data, req }) =>
+                                        await encryptBeforeChange({ value, originalDoc, data, field: { name: 'accessToken' }, req }),
                                 ],
                                 afterRead: [
                                     ({ value, req, context }) =>
@@ -340,12 +261,7 @@ export const MetaConfig: CollectionConfig = {
                             name: 'metaConnectPanel',
                             type: 'ui',
                             admin: {
-                                components: {
-                                    Field: {
-                                        path: 'opscms-meta-plugin/components/MetaConnectPanel',
-                                        exportName: 'MetaConnectPanelField',
-                                    },
-                                },
+                                custom: { widget: { widget: 'screen', screen: 'connect' } },
                             },
                         },
                         {
@@ -381,14 +297,16 @@ export const MetaConfig: CollectionConfig = {
                         {
                             name: 'oauthUserAccessToken',
                             type: 'text',
+                            // Marked so the platform hides it in the activity log and moves it under the site's own key when asked.
+                            custom: { opscmsSecret: true },
                             admin: {
                                 hidden: true,
                                 description: 'Internal — long-lived user token from Meta Business Login, used to re-fetch Pages/Pixels. Not the credential used for API calls (accessToken, set to the selected Page\'s token, is).',
                             },
                             hooks: {
                                 beforeChange: [
-                                    async ({ value, originalDoc, req }) =>
-                                        await encryptBeforeChange({ value, originalDoc, field: { name: 'oauthUserAccessToken' }, req }),
+                                    async ({ value, originalDoc, data, req }) =>
+                                        await encryptBeforeChange({ value, originalDoc, data, field: { name: 'oauthUserAccessToken' }, req }),
                                 ],
                                 afterRead: [
                                     ({ value, req, context }) =>
@@ -416,12 +334,7 @@ export const MetaConfig: CollectionConfig = {
                             name: 'metaBusinessExtensionPanel',
                             type: 'ui',
                             admin: {
-                                components: {
-                                    Field: {
-                                        path: 'opscms-meta-plugin/components/MetaConnectPanel',
-                                        exportName: 'MetaBusinessExtensionPanel',
-                                    },
-                                },
+                                custom: { widget: { widget: 'screen', screen: 'business-extension' } },
                             },
                         },
                         {
@@ -437,6 +350,8 @@ export const MetaConfig: CollectionConfig = {
                         {
                             name: 'capiAccessToken',
                             type: 'text',
+                            // Marked so the platform hides it in the activity log and moves it under the site's own key when asked.
+                            custom: { opscmsSecret: true },
                             access: { create: adminOrAboveField, update: adminOrAboveField },
                             admin: {
                                 hidden: true,
@@ -444,8 +359,8 @@ export const MetaConfig: CollectionConfig = {
                             },
                             hooks: {
                                 beforeChange: [
-                                    async ({ value, originalDoc, req }) =>
-                                        await encryptBeforeChange({ value, originalDoc, field: { name: 'capiAccessToken' }, req }),
+                                    async ({ value, originalDoc, data, req }) =>
+                                        await encryptBeforeChange({ value, originalDoc, data, field: { name: 'capiAccessToken' }, req }),
                                 ],
                                 afterRead: [
                                     ({ value, req, context }) =>
@@ -476,12 +391,7 @@ export const MetaConfig: CollectionConfig = {
                             type: 'ui',
                             admin: {
                                 condition: (data) => Boolean(data?.pixelEnabled) && data?.authMethod !== 'oauth',
-                                components: {
-                                    Field: {
-                                        path: 'opscms-meta-plugin/components/MetaPixelSelect',
-                                        exportName: 'MetaPixelSelectField',
-                                    },
-                                },
+                                custom: { widget: { widget: 'screen', screen: 'pixel' } },
                             },
                         },
                     ],
@@ -523,12 +433,7 @@ export const MetaConfig: CollectionConfig = {
                             name: 'metaCatalogSyncPanel',
                             type: 'ui',
                             admin: {
-                                components: {
-                                    Field: {
-                                        path: 'opscms-meta-plugin/components/MetaCatalogSync',
-                                        exportName: 'MetaCatalogSyncField',
-                                    },
-                                },
+                                custom: { widget: { widget: 'screen', screen: 'catalog' } },
                             },
                         },
                     ],
@@ -603,12 +508,7 @@ export const MetaConfig: CollectionConfig = {
                             name: 'threadsConnectPanel',
                             type: 'ui',
                             admin: {
-                                components: {
-                                    Field: {
-                                        path: 'opscms-meta-plugin/components/ThreadsConnectPanel',
-                                        exportName: 'ThreadsConnectPanelField',
-                                    },
-                                },
+                                custom: { widget: { widget: 'screen', screen: 'threads' } },
                             },
                         },
                         {
@@ -629,14 +529,16 @@ export const MetaConfig: CollectionConfig = {
                         {
                             name: 'threadsAccessToken',
                             type: 'text',
+                            // Marked so the platform hides it in the activity log and moves it under the site's own key when asked.
+                            custom: { opscmsSecret: true },
                             admin: {
                                 hidden: true,
                                 description: 'Internal — long-lived Threads access token.',
                             },
                             hooks: {
                                 beforeChange: [
-                                    async ({ value, originalDoc, req }) =>
-                                        await encryptBeforeChange({ value, originalDoc, field: { name: 'threadsAccessToken' }, req }),
+                                    async ({ value, originalDoc, data, req }) =>
+                                        await encryptBeforeChange({ value, originalDoc, data, field: { name: 'threadsAccessToken' }, req }),
                                 ],
                                 afterRead: [
                                     ({ value, req, context }) =>

@@ -1,14 +1,13 @@
 import type { Endpoint } from 'payload'
-import { encryptCredential, decryptCredential, signOAuthState, verifyOAuthState, getMetaAppCredentials, getMaskedMetaAppId } from '../utils/metaCrypto'
-import { graphGet, graphPost, GRAPH_API_VERSION, PIXEL_TERMS_SUBCODE, pixelTermsUrl } from '../utils/metaGraphClient'
-import { callerOwnsConfigSite, asCollectionSlug } from '../types'
-import { clearedMetaUserConnection } from '../oauth/clearedConnection'
-import { isAdminOrAbove, callbackRedirectUri, oauthFinished, loadConfig } from '../oauth/connectShared'
+import { authorizedConfig } from '../connect/service'
 import { configIdFromFbeState } from '../fbe/setup'
+import { callbackRedirectUri, isAdminOrAbove, loadConfig, oauthFinished } from '../oauth/connectShared'
+import { asCollectionSlug } from '../types'
+import { encryptCredentialForSite } from '../utils/credentials'
+import { getMetaAppCredentials } from '../utils/metaApp'
+import { GRAPH_API_VERSION, graphGet } from '../utils/metaGraphClient'
+import { signOAuthState, verifyOAuthState } from '../utils/oauthState'
 import { finishBusinessExtension } from './metaBusinessExtension'
-import { tokenForCatalog } from '../sync/catalogSync'
-import { listBusinesses } from '../utils/metaBusinesses'
-import { unsubscribeWabaFromApp } from '../utils/wabaSubscription'
 
 /**
  * Meta Business Login connect flow — same idea as the official "Meta for
@@ -41,20 +40,6 @@ const OAUTH_SCOPES = [
     'whatsapp_business_messaging',
 ].join(',')
 
-// ── GET /meta-oauth/app-info ────────────────────────────────────────────────
-// Tells the admin UI whether the platform-level Meta App (given by the host)
-// is configured, and a masked App ID to display — never the
-// secret. No configId needed: this is deployment-wide, not per-site.
-export const metaOAuthAppInfoEndpoint: Endpoint = {
-    path: '/meta-oauth/app-info',
-    method: 'get',
-    handler: async (req) => {
-        if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-        const creds = getMetaAppCredentials()
-        return Response.json({ configured: Boolean(creds), maskedAppId: getMaskedMetaAppId() })
-    },
-}
-
 // ── GET /meta-oauth/start?configId=<id> ────────────────────────────────────
 export const metaOAuthStartEndpoint: Endpoint = {
     path: '/meta-oauth/start',
@@ -65,16 +50,8 @@ export const metaOAuthStartEndpoint: Endpoint = {
         const configId = req.query?.configId as string | undefined
         if (!configId) return Response.json({ error: 'Missing configId' }, { status: 400 })
 
-        let config: Record<string, unknown>
-        try {
-            config = await loadConfig(req.payload, configId)
-        } catch {
-            return Response.json({ error: 'Config not found' }, { status: 404 })
-        }
-
-        if (!callerOwnsConfigSite(req, config)) {
-            return Response.json({ error: 'Forbidden' }, { status: 403 })
-        }
+        const found = await authorizedConfig(req, configId)
+        if (!found.ok) return Response.json({ error: found.error }, { status: found.status })
 
         const appCreds = getMetaAppCredentials()
         if (!appCreds) {
@@ -120,8 +97,9 @@ export const metaOAuthCallbackEndpoint: Endpoint = {
         if (fbeConfigId) return finishBusinessExtension(req.payload, fbeConfigId, code)
         const configId = stateValue
 
+        let config: Record<string, unknown>
         try {
-            await loadConfig(req.payload, configId)
+            config = await loadConfig(req.payload, configId)
         } catch {
             return oauthFinished({ ok: false, error: 'Config not found' })
         }
@@ -166,281 +144,12 @@ export const metaOAuthCallbackEndpoint: Endpoint = {
             id: configId,
             data: {
                 authMethod: 'oauth',
-                oauthUserAccessToken: encryptCredential(longLived.data.access_token),
+                oauthUserAccessToken: await encryptCredentialForSite(req.payload, config.site, longLived.data.access_token),
             },
             overrideAccess: true,
             context: { skipConnectionTest: true },
         })
 
         return oauthFinished({ ok: true, configId })
-    },
-}
-
-// ── POST /meta-oauth/disconnect { configId } ────────────────────────────────
-export const metaOAuthDisconnectEndpoint: Endpoint = {
-    path: '/meta-oauth/disconnect',
-    method: 'post',
-    handler: async (req) => {
-        if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-        const body = (await req.json?.()) as { configId?: string } | undefined
-        const configId = body?.configId
-        if (!configId) return Response.json({ error: 'Missing configId' }, { status: 400 })
-
-        let config: Record<string, unknown>
-        try {
-            config = await loadConfig(req.payload, configId)
-        } catch {
-            return Response.json({ error: 'Config not found' }, { status: 404 })
-        }
-        if (!callerOwnsConfigSite(req, config)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-
-        // Stop Meta sending this business account's events here before the token that authorises it is cleared. Best effort: a
-        // failure must not stop the owner disconnecting.
-        const wabaId = typeof config.whatsappBusinessAccountId === 'string' ? config.whatsappBusinessAccountId : ''
-        const token = tokenForCatalog(config)
-        if (wabaId && token) {
-            const removed = await unsubscribeWabaFromApp(token, wabaId)
-            if (!removed.ok) req.payload.logger.warn(`[meta:oauth] could not unsubscribe ${wabaId} on disconnect: ${removed.error}`)
-        }
-
-        // A Pixel set up through the Business Extension is not the Facebook login's: it stays, with the business that owns it.
-        const cleared = clearedMetaUserConnection({ keepPixel: Boolean(config.fbeExternalBusinessId) })
-        await req.payload.update({
-            collection: asCollectionSlug('meta-config'),
-            id: configId,
-            data: cleared,
-            overrideAccess: true,
-            context: { skipConnectionTest: true },
-        })
-        return Response.json({ ok: true, ...cleared })
-    },
-}
-
-// ── GET /meta-oauth/pages?configId=<id> ─────────────────────────────────────
-export const metaOAuthPagesEndpoint: Endpoint = {
-    path: '/meta-oauth/pages',
-    method: 'get',
-    handler: async (req) => {
-        if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-
-        const configId = req.query?.configId as string | undefined
-        if (!configId) return Response.json({ error: 'Missing configId' }, { status: 400 })
-
-        const config = await loadConfig(req.payload, configId)
-        if (!callerOwnsConfigSite(req, config)) {
-            return Response.json({ error: 'Forbidden' }, { status: 403 })
-        }
-        const rawToken = config.oauthUserAccessToken as string | undefined
-        if (!rawToken) return Response.json({ error: 'Not connected — click "Connect to Meta Business" first' }, { status: 400 })
-        const userToken = rawToken.startsWith('enc:') ? decryptCredential(rawToken) : rawToken
-
-        const result = await graphGet<{ data?: Array<{ id: string; name: string }> }>('/me/accounts', {
-            fields: 'id,name',
-            access_token: userToken,
-            limit: '100',
-        })
-        if (!result.ok) return Response.json({ error: result.error }, { status: 424 })
-
-        return Response.json({ pages: result.data?.data ?? [] })
-    },
-}
-
-// ── POST /meta-oauth/select-page { configId, pageId } ───────────────────────
-export const metaOAuthSelectPageEndpoint: Endpoint = {
-    path: '/meta-oauth/select-page',
-    method: 'post',
-    handler: async (req) => {
-        if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-
-        const body = (await req.json?.()) as { configId?: string; pageId?: string } | undefined
-        const configId = body?.configId
-        const pageId = body?.pageId
-        if (!configId || !pageId) return Response.json({ error: 'Missing configId or pageId' }, { status: 400 })
-
-        const config = await loadConfig(req.payload, configId)
-        if (!callerOwnsConfigSite(req, config)) {
-            return Response.json({ error: 'Forbidden' }, { status: 403 })
-        }
-        const rawToken = config.oauthUserAccessToken as string | undefined
-        if (!rawToken) return Response.json({ error: 'Not connected — click "Connect to Meta Business" first' }, { status: 400 })
-        const userToken = rawToken.startsWith('enc:') ? decryptCredential(rawToken) : rawToken
-
-        // Re-fetch fresh from Graph rather than trusting a client-supplied page token —
-        // the browser only ever sees page IDs/names, never page tokens.
-        const pagesResult = await graphGet<{ data?: Array<{ id: string; name: string; access_token?: string }> }>('/me/accounts', {
-            fields: 'id,name,access_token',
-            access_token: userToken,
-            limit: '100',
-        })
-        if (!pagesResult.ok) return Response.json({ error: pagesResult.error }, { status: 424 })
-
-        const page = (pagesResult.data?.data ?? []).find((p) => p.id === pageId)
-        if (!page || !page.access_token) {
-            return Response.json({ error: 'Page not found or not accessible with the current connection' }, { status: 404 })
-        }
-
-        const igResult = await graphGet<{ instagram_business_account?: { id: string; username?: string } }>(`/${pageId}`, {
-            fields: 'instagram_business_account{id,username}',
-            access_token: page.access_token,
-        })
-        const igAccount = igResult.ok ? igResult.data?.instagram_business_account : undefined
-
-        // Page access tokens derived from a long-lived user token inherit
-        // that ~60-day lifetime, but /me/accounts doesn't return its own
-        // expires_in — there is no refresh_token grant on Graph API, only
-        // re-exchanging a still-valid long-lived token for a new one before
-        // this window closes. Track the estimate so getMetaCredentials()
-        // can fail closed (and mark disconnected) instead of silently
-        // sending API calls with a dead token indefinitely.
-        const oauthExpiresAt = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString()
-
-        await req.payload.update({
-            collection: asCollectionSlug('meta-config'),
-            id: configId,
-            data: {
-                facebookPageId: page.id,
-                facebookPageName: page.name,
-                accessToken: encryptCredential(page.access_token),
-                instagramBusinessAccountId: igAccount?.id || null,
-                instagramUsername: igAccount?.username || null,
-                oauthExpiresAt,
-                // accessToken is populated now — this is the point the
-                // connection is genuinely usable, not the earlier OAuth
-                // handshake step (see the comment in the callback endpoint).
-                connectionStatus: 'connected',
-            },
-            overrideAccess: true,
-            context: { skipConnectionTest: true },
-        })
-
-        return Response.json({
-            ok: true,
-            facebookPageId: page.id,
-            facebookPageName: page.name,
-            instagramBusinessAccountId: igAccount?.id || null,
-            instagramUsername: igAccount?.username || null,
-        })
-    },
-}
-
-// ── GET /meta-oauth/pixels?configId=<id> ────────────────────────────────────
-export const metaOAuthListPixelsEndpoint: Endpoint = {
-    path: '/meta-oauth/pixels',
-    method: 'get',
-    handler: async (req) => {
-        if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-
-        const configId = req.query?.configId as string | undefined
-        if (!configId) return Response.json({ error: 'Missing configId' }, { status: 400 })
-
-        const config = await loadConfig(req.payload, configId)
-        if (!callerOwnsConfigSite(req, config)) {
-            return Response.json({ error: 'Forbidden' }, { status: 403 })
-        }
-        const token = tokenForCatalog(config)
-        if (!token) return Response.json({ error: 'Not connected' }, { status: 400 })
-        const businesses = await listBusinesses(token, config.businessManagerId)
-        if (!businesses.ok) return Response.json({ error: businesses.error }, { status: 424 })
-
-        const pixels: Array<{ id: string; name: string; businessId: string }> = []
-        for (const business of businesses.businesses) {
-            const result = await graphGet<{ data?: Array<{ id: string; name?: string }> }>(`/${business.id}/owned_pixels`, {
-                fields: 'id,name',
-                access_token: token,
-                limit: '100',
-            })
-            if (!result.ok) continue
-            for (const pixel of result.data?.data ?? []) {
-                pixels.push({ id: pixel.id, name: pixel.name || pixel.id, businessId: business.id })
-            }
-        }
-        return Response.json({ pixels, businesses: businesses.businesses })
-    },
-}
-
-// ── POST /meta-oauth/select-pixel { configId, pixelId, businessId? } ────────
-// businessId: the business the Pixel was listed under (GET /meta-oauth/pixels), saved as the business, as choosing a catalog does.
-export const metaOAuthSelectPixelEndpoint: Endpoint = {
-    path: '/meta-oauth/select-pixel',
-    method: 'post',
-    handler: async (req) => {
-        if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-        const body = (await req.json?.()) as { configId?: string; pixelId?: string; businessId?: unknown } | undefined
-        if (!body?.configId || !body.pixelId) {
-            return Response.json({ error: 'Missing configId or pixelId' }, { status: 400 })
-        }
-        const config = await loadConfig(req.payload, body.configId)
-        if (!callerOwnsConfigSite(req, config)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-        const token = tokenForCatalog(config)
-        if (!token) return Response.json({ error: 'Not connected' }, { status: 400 })
-
-        const pixel = await graphGet<{ id?: string; name?: string }>(`/${body.pixelId}`, {
-            fields: 'id,name',
-            access_token: token,
-        })
-        if (!pixel.ok || !pixel.data?.id) {
-            return Response.json({ error: pixel.error || 'That Pixel is not on this Facebook login.' }, { status: 404 })
-        }
-
-        await req.payload.update({
-            collection: asCollectionSlug('meta-config'),
-            id: body.configId,
-            data: {
-                pixelId: pixel.data.id,
-                pixelEnabled: true,
-                ...(typeof body.businessId === 'string' && /^\d{1,25}$/.test(body.businessId) ? { businessManagerId: body.businessId } : {}),
-            },
-            overrideAccess: true,
-            context: { skipConnectionTest: true },
-        })
-        return Response.json({ ok: true, pixelId: pixel.data.id, name: pixel.data.name || pixel.data.id })
-    },
-}
-
-// ── POST /meta-oauth/pixels { configId, name } ──────────────────────────────
-export const metaOAuthCreatePixelEndpoint: Endpoint = {
-    path: '/meta-oauth/pixels',
-    method: 'post',
-    handler: async (req) => {
-        if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-
-        const body = (await req.json?.()) as { configId?: string; name?: string; businessId?: string } | undefined
-        const configId = body?.configId
-        const name = body?.name?.trim()
-        if (!configId || !name) return Response.json({ error: 'Missing configId or name' }, { status: 400 })
-
-        const config = await loadConfig(req.payload, configId)
-        if (!callerOwnsConfigSite(req, config)) {
-            return Response.json({ error: 'Forbidden' }, { status: 403 })
-        }
-        const token = tokenForCatalog(config)
-        if (!token) return Response.json({ error: 'Not connected' }, { status: 400 })
-        const businesses = await listBusinesses(token, body.businessId || config.businessManagerId)
-        if (!businesses.ok) return Response.json({ error: businesses.error }, { status: 424 })
-        const business = businesses.businesses.find((item) => item.id === body.businessId) || businesses.businesses[0]
-        if (!business) return Response.json({ error: 'This Facebook login has no Business Manager to own a Pixel.' }, { status: 400 })
-
-        const result = await graphPost<{ id?: string }>(`/${business.id}/adspixels`, {
-            name,
-            access_token: token,
-        })
-        if (!result.ok || !result.data?.id) {
-            req.payload.logger.warn(`[meta:pixel] creating a Pixel on business ${business.id} failed (${result.status}${result.subcode ? `, ${result.subcode}` : ''}): ${result.error || 'no reason given'}`)
-            // The business has not accepted Meta's Pixel terms: only a person can, on a Meta page. The panel opens it in a popup and tries again when it is closed.
-            if (result.subcode === PIXEL_TERMS_SUBCODE) {
-                return Response.json({ error: result.error, termsRequired: true, termsUrl: pixelTermsUrl(business.id) }, { status: 424 })
-            }
-            return Response.json({ error: result.error || 'Pixel creation failed' }, { status: 424 })
-        }
-
-        await req.payload.update({
-            collection: asCollectionSlug('meta-config'),
-            id: configId,
-            data: { pixelId: result.data.id, pixelEnabled: true, businessManagerId: business.id },
-            overrideAccess: true,
-            context: { skipConnectionTest: true },
-        })
-
-        return Response.json({ ok: true, pixelId: result.data.id, businessId: business.id })
     },
 }

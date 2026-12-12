@@ -1,5 +1,5 @@
 import type { Payload, PayloadRequest } from 'payload'
-import { decryptCredential } from '../utils/metaCrypto'
+import { decryptCredential } from '../utils/credentials'
 import { graphPost } from '../utils/metaGraphClient'
 import { asCollectionSlug } from '../types'
 import {
@@ -13,7 +13,7 @@ import {
     type CatalogBatchRequest,
 } from './catalogProduct'
 import { deleteBundleSet, saveBundleSet } from './productSets'
-import { currencyOfShop } from './shopCurrency'
+import { currencyOfShop } from '../shop'
 
 /** The `item_type` Meta's items_batch takes for a product of a catalogue. */
 export const CATALOG_ITEM_TYPE = 'PRODUCT_ITEM'

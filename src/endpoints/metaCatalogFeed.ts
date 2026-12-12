@@ -1,6 +1,6 @@
 import type { Endpoint } from 'payload'
 import { NO_WEBSITE_ADDRESS, itemLink, websiteBase } from '../sync/catalogProduct'
-import { currencyOfShop } from '../sync/shopCurrency'
+import { currencyOfShop } from '../shop'
 import { asCollectionSlug } from '../types'
 
 /**

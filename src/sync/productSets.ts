@@ -1,6 +1,6 @@
 import type { Payload, PayloadRequest } from 'payload'
 import { graphDelete, graphGet, graphPost } from '../utils/metaGraphClient'
-import { asCollectionSlug } from '../types'
+import { shopCapability } from '../shop'
 import { plainText, relationId } from './catalogProduct'
 
 /**
@@ -32,14 +32,11 @@ async function findSet({ catalogId, token }: CatalogTarget, reference: string): 
     return { id: found.data?.data?.find((set) => set.retailer_id === reference)?.id }
 }
 
-/** The catalog IDs of the products in a variant (the catalogue items' own numbers, as `toCatalogItem` sends them). */
-async function productsOfVariant(payload: Payload, bundleId: string | number, variantId: unknown, req?: PayloadRequest): Promise<string[]> {
-    // With the request: a bundle being saved is not yet visible outside its own transaction. A search, not findByID: a bundle that is not there (a restore writes its item
-    // first) must not be an error, which would undo the save this runs inside.
-    const found = await payload.find({ collection: asCollectionSlug('product-bundles'), where: { id: { equals: bundleId } }, limit: 1, depth: 0, overrideAccess: true, req })
-    const bundle = found.docs[0] as unknown as { variants?: Array<{ id?: unknown; products?: Array<{ product?: unknown }> }> } | undefined
-    const variant = bundle?.variants?.find((one) => String(one.id) === String(variantId))
-    return (variant?.products ?? []).flatMap((row) => relationId(row.product) ?? []).map(String)
+/** The catalog IDs of the products in a variant (the catalogue items' own numbers, as `toCatalogItem` sends them). The shop says which products they are. */
+async function productsOfVariant(payload: Payload, siteId: string | number, bundleId: string | number, variantId: unknown, req?: PayloadRequest): Promise<string[]> {
+    if (variantId == null) return []
+    const contents = await shopCapability(payload, 'commerce.bundleContents', siteId)
+    return contents ? (await contents(payload, bundleId, variantId as string | number, req)).map(String) : []
 }
 
 /** Makes the product set of the variant a catalogue item sells, or writes it again. Returns why it could not, or null. */
@@ -47,7 +44,9 @@ export async function saveBundleSet(payload: Payload, target: CatalogTarget, ite
     const bundleId = relationId(item.bundle_id)
     const itemId = relationId(item.id)
     if (bundleId == null || itemId == null) return null
-    const products = await productsOfVariant(payload, bundleId, item.bundle_variant, req)
+    const siteId = relationId(item.site)
+    if (siteId == null) return null
+    const products = await productsOfVariant(payload, siteId, bundleId, item.bundle_variant, req)
     if (products.length === 0) return null
     const reference = bundleSetReference(itemId)
     const found = await findSet(target, reference)

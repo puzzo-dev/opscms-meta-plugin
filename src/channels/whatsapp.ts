@@ -4,7 +4,7 @@ import { asCollectionSlug } from '../types'
 import { valueAtPath } from '../templates/body'
 import type { ApprovalRecord } from '../types/approvals'
 
-import { decryptCredential } from '../utils/metaCrypto'
+import { decryptCredential } from '../utils/credentials'
 import { explainTemplateSendError } from '../whatsapp/templateErrors'
 import { toE164Digits } from './phone'
 import type { ApprovedTemplateReference, MetaCloudGateway, NotificationChannelProvider } from './types'

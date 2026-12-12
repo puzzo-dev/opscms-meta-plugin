@@ -157,3 +157,8 @@ export function readFbeInstall(body: unknown): FbeInstall | null {
     }
     return found
 }
+
+/** What removing the Business Extension clears here: its ID, its token, and the Pixel it chose. */
+export function clearedBusinessExtension(): Record<string, null | false> {
+    return { fbeExternalBusinessId: null, capiAccessToken: null, pixelId: null, pixelEnabled: false }
+}

@@ -6,7 +6,7 @@ import { startPlatformSession } from '../login/session'
 import { clearedStateCookie, newState, readCookie, STATE_COOKIE, stateCookie, statesMatch } from '../login/state'
 import type { FacebookLoginFailure } from '../types/login'
 import type { MetaHost } from '../types/host'
-import { getMetaAppCredentials } from '../utils/metaCrypto'
+import { getMetaAppCredentials } from '../utils/metaApp'
 import { GRAPH_API_VERSION } from '../utils/metaGraphClient'
 
 /**

@@ -1,14 +1,17 @@
 import type { Endpoint } from 'payload'
 
-import { encryptCredential, decryptCredential, signOAuthState, getMetaAppCredentials } from '../utils/metaCrypto'
-import { graphGet, graphPost, graphDelete, GRAPH_API_VERSION } from '../utils/metaGraphClient'
-import { callerOwnsConfigSite, asCollectionSlug } from '../types'
+import { authorizedConfig } from '../connect/service'
+import { decryptCredential, encryptCredentialForSite } from '../utils/credentials'
+import { getMetaAppCredentials } from '../utils/metaApp'
+import { signOAuthState } from '../utils/oauthState'
+import { graphGet, graphPost, GRAPH_API_VERSION } from '../utils/metaGraphClient'
+import { asCollectionSlug } from '../types'
 import { isAdminOrAbove, serverUrl, callbackRedirectUri, oauthFinished, loadConfig } from '../oauth/connectShared'
 import {
     FBE_DEFAULTS, FBE_SYSTEM_TOKEN_SCOPES, appSecretProof, fbeDialogUrl, fbeExternalBusinessId, fbeManageUrl, fbeStateValue,
-    readFbeInstall, type BusinessExtensionOptions,
+    readFbeInstall,
 } from '../fbe/setup'
-import { currencyOfShop } from '../sync/shopCurrency'
+import { currencyOfShop } from '../shop'
 
 /**
  * "Set up with Meta": the Pixel and Conversions API through Meta Business Extension. Meta's own window creates or picks the
@@ -62,48 +65,42 @@ const storedToken = (value: unknown): string => {
 }
 
 // ── GET /meta-fbe/start?configId=<id> ──────────────────────────────────────
-export function createMetaFbeStartEndpoint(options: BusinessExtensionOptions = {}): Endpoint {
-    return {
-        path: '/meta-fbe/start',
-        method: 'get',
-        handler: async (req) => {
-            if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-            const configId = req.query?.configId as string | undefined
-            if (!configId) return Response.json({ error: 'Missing configId' }, { status: 400 })
+export const metaFbeStartEndpoint: Endpoint = {
+    path: '/meta-fbe/start',
+    method: 'get',
+    handler: async (req) => {
+        if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
+        const configId = req.query?.configId as string | undefined
+        if (!configId) return Response.json({ error: 'Missing configId' }, { status: 400 })
 
-            let config: Record<string, unknown>
-            try {
-                config = await loadConfig(req.payload, configId)
-            } catch {
-                return Response.json({ error: 'Config not found' }, { status: 404 })
-            }
-            if (!callerOwnsConfigSite(req, config)) return Response.json({ error: 'Forbidden' }, { status: 403 })
+        const found = await authorizedConfig(req, configId)
+        if (!found.ok) return Response.json({ error: found.error }, { status: found.status })
+        const config = found.config
 
-            const appCreds = getMetaAppCredentials()
-            if (!appCreds) {
-                return Response.json({ error: 'Meta App not configured on this deployment — enter its App ID and secret in Platform Settings.' }, { status: 400 })
-            }
-            const externalBusinessId = externalIdFor(config)
-            if (!externalBusinessId) {
-                return Response.json({ error: 'This server does not know its own address (PAYLOAD_PUBLIC_SERVER_URL), so Meta could not send the owner back.' }, { status: 400 })
-            }
+        const appCreds = getMetaAppCredentials()
+        if (!appCreds) {
+            return Response.json({ error: 'Meta App not configured on this deployment — enter its App ID and secret in Platform Settings.' }, { status: 400 })
+        }
+        const externalBusinessId = externalIdFor(config)
+        if (!externalBusinessId) {
+            return Response.json({ error: 'This server does not know its own address (PAYLOAD_PUBLIC_SERVER_URL), so Meta could not send the owner back.' }, { status: 400 })
+        }
 
-            const url = fbeDialogUrl({
-                graphVersion: GRAPH_API_VERSION,
-                appId: appCreds.appId,
-                redirectUri: callbackRedirectUri(),
-                state: signOAuthState(fbeStateValue(configId)),
-                popup: req.query?.popup === '1',
-                externalBusinessId,
-                businessName: await siteNameFor(req.payload, config),
-                timezone: options.timezone || FBE_DEFAULTS.timezone,
-                currency: options.currency || (await siteCurrency(req.payload, config)) || FBE_DEFAULTS.currency,
-                pixelId: typeof config.pixelId === 'string' && config.pixelId ? config.pixelId : undefined,
-                businessManagerId: typeof config.businessManagerId === 'string' && config.businessManagerId ? config.businessManagerId : undefined,
-            })
-            return Response.redirect(url, 302)
-        },
-    }
+        const url = fbeDialogUrl({
+            graphVersion: GRAPH_API_VERSION,
+            appId: appCreds.appId,
+            redirectUri: callbackRedirectUri(),
+            state: signOAuthState(fbeStateValue(configId)),
+            popup: req.query?.popup === '1',
+            externalBusinessId,
+            businessName: await siteNameFor(req.payload, config),
+            timezone: FBE_DEFAULTS.timezone,
+            currency: (await siteCurrency(req.payload, config)) || FBE_DEFAULTS.currency,
+            pixelId: typeof config.pixelId === 'string' && config.pixelId ? config.pixelId : undefined,
+            businessManagerId: typeof config.businessManagerId === 'string' && config.businessManagerId ? config.businessManagerId : undefined,
+        })
+        return Response.redirect(url, 302)
+    },
 }
 
 /**
@@ -177,7 +174,7 @@ export async function finishBusinessExtension(payload: PayloadRef, configId: str
             pixelEnabled: true,
             // A business the Facebook login already chose is kept: its catalog and WhatsApp work with it.
             ...(!config.businessManagerId && install.businessManagerId ? { businessManagerId: install.businessManagerId } : {}),
-            ...(systemToken ? { capiAccessToken: encryptCredential(systemToken) } : {}),
+            ...(systemToken ? { capiAccessToken: await encryptCredentialForSite(payload, config.site, systemToken) } : {}),
         },
         overrideAccess: true,
         context: { skipConnectionTest: true },
@@ -201,66 +198,12 @@ export const metaFbeManageEndpoint: Endpoint = {
         if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
         const configId = req.query?.configId as string | undefined
         if (!configId) return Response.json({ error: 'Missing configId' }, { status: 400 })
-        let config: Record<string, unknown>
-        try {
-            config = await loadConfig(req.payload, configId)
-        } catch {
-            return Response.json({ error: 'Config not found' }, { status: 404 })
-        }
-        if (!callerOwnsConfigSite(req, config)) return Response.json({ error: 'Forbidden' }, { status: 403 })
+        const found = await authorizedConfig(req, configId)
+        if (!found.ok) return Response.json({ error: found.error }, { status: found.status })
+        const config = found.config
         const appCreds = getMetaAppCredentials()
         const externalBusinessId = typeof config.fbeExternalBusinessId === 'string' ? config.fbeExternalBusinessId : ''
         if (!appCreds || !externalBusinessId) return Response.json({ error: 'This site has not been set up with Meta.' }, { status: 400 })
         return Response.redirect(fbeManageUrl(appCreds.appId, externalBusinessId), 302)
-    },
-}
-
-/** What removing the Business Extension clears here: its ID, its token, and the Pixel it chose. */
-export function clearedBusinessExtension(): Record<string, null | false> {
-    return { fbeExternalBusinessId: null, capiAccessToken: null, pixelId: null, pixelEnabled: false }
-}
-
-// ── POST /meta-fbe/uninstall { configId } ──────────────────────────────────
-export const metaFbeUninstallEndpoint: Endpoint = {
-    path: '/meta-fbe/uninstall',
-    method: 'post',
-    handler: async (req) => {
-        if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-        const body = (await req.json?.()) as { configId?: string } | undefined
-        const configId = body?.configId
-        if (!configId) return Response.json({ error: 'Missing configId' }, { status: 400 })
-        let config: Record<string, unknown>
-        try {
-            config = await loadConfig(req.payload, configId)
-        } catch {
-            return Response.json({ error: 'Config not found' }, { status: 404 })
-        }
-        if (!callerOwnsConfigSite(req, config)) return Response.json({ error: 'Forbidden' }, { status: 403 })
-
-        const externalBusinessId = typeof config.fbeExternalBusinessId === 'string' ? config.fbeExternalBusinessId : ''
-        if (!externalBusinessId) return Response.json({ error: 'This site has not been set up with Meta.' }, { status: 400 })
-
-        // Meta first; a refusal there (the owner may already have removed it on Meta's side) still clears it here, and says so.
-        let warning: string | null = null
-        const token = storedToken(config.capiAccessToken)
-        if (token) {
-            const removed = await graphDelete(`/fbe_business/fbe_installs?${new URLSearchParams({ fbe_external_business_id: externalBusinessId })}`, token)
-            if (!removed.ok) {
-                warning = `Meta did not confirm the removal (${removed.error || removed.status}). If it still lists this connection, remove it in Meta Business Suite.`
-                req.payload.logger.warn(`[meta:fbe] uninstall for config ${configId} not confirmed: ${removed.error || removed.status}`)
-            }
-        } else {
-            warning = 'There was no Meta token to remove the connection with. If Meta still lists it, remove it in Meta Business Suite.'
-        }
-
-        const cleared = clearedBusinessExtension()
-        await req.payload.update({
-            collection: asCollectionSlug('meta-config'),
-            id: configId,
-            data: cleared,
-            overrideAccess: true,
-            context: { skipConnectionTest: true },
-        })
-        return Response.json({ ok: true, warning, ...cleared })
     },
 }

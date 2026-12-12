@@ -1,7 +1,10 @@
 import type { Endpoint } from 'payload'
-import { encryptCredential, signOAuthState, verifyOAuthState, getThreadsAppCredentials } from '../utils/metaCrypto'
+import { authorizedConfig } from '../connect/service'
+import { encryptCredentialForSite } from '../utils/credentials'
+import { getThreadsAppCredentials } from '../utils/metaApp'
+import { signOAuthState, verifyOAuthState } from '../utils/oauthState'
 import { threadsGet, threadsPost } from '../utils/metaGraphClient'
-import { callerOwnsConfigSite, getUserWithRole, asCollectionSlug } from '../types'
+import { getUserWithRole, asCollectionSlug } from '../types'
 
 /**
  * Threads connect flow. Threads API is a genuinely separate product from the
@@ -51,16 +54,8 @@ export const threadsOAuthStartEndpoint: Endpoint = {
         const configId = req.query?.configId as string | undefined
         if (!configId) return Response.json({ error: 'Missing configId' }, { status: 400 })
 
-        let config: Record<string, unknown>
-        try {
-            config = await loadConfig(req.payload, configId)
-        } catch {
-            return Response.json({ error: 'Config not found' }, { status: 404 })
-        }
-
-        if (!callerOwnsConfigSite(req, config)) {
-            return Response.json({ error: 'Forbidden' }, { status: 403 })
-        }
+        const found = await authorizedConfig(req, configId)
+        if (!found.ok) return Response.json({ error: found.error }, { status: found.status })
 
         const appCreds = getThreadsAppCredentials()
         // The browser came here to be sent on to Threads, so what is missing is said on the page it came from.
@@ -104,8 +99,9 @@ export const threadsOAuthCallbackEndpoint: Endpoint = {
             return Response.redirect(`${adminBase}?threads_oauth_error=${encodeURIComponent('Invalid or expired connect request — try again')}`, 302)
         }
 
+        let config: Record<string, unknown>
         try {
-            await loadConfig(req.payload, configId)
+            config = await loadConfig(req.payload, configId)
         } catch {
             return Response.redirect(`${adminBase}?threads_oauth_error=${encodeURIComponent('Config not found')}`, 302)
         }
@@ -151,7 +147,7 @@ export const threadsOAuthCallbackEndpoint: Endpoint = {
             id: configId,
             data: {
                 threadsEnabled: true,
-                threadsAccessToken: encryptCredential(finalToken),
+                threadsAccessToken: await encryptCredentialForSite(req.payload, config.site, finalToken),
                 threadsTokenExpiresAt,
                 threadsUserId: profile.data?.id || null,
                 threadsUsername: profile.data?.username || null,

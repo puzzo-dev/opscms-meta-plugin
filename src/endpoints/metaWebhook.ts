@@ -2,7 +2,7 @@ import type { Endpoint } from 'payload'
 
 import { asCollectionSlug } from '../types'
 import type { MetaHost } from '../types/host'
-import { getMetaAppCredentials, getMetaWebhookVerifyToken } from '../utils/metaCrypto'
+import { getMetaAppCredentials, getMetaWebhookVerifyToken } from '../utils/metaApp'
 import { statusFromMeta } from '../templates/graph'
 import { applyStatusChange, findRecordForReport } from '../templates/sync'
 import { handshakeChallenge, signatureMatches } from '../webhook/signature'

@@ -1,5 +1,5 @@
 import type { Endpoint, PayloadRequest } from 'payload'
-import { decryptCredential } from './metaCrypto'
+import { decryptCredential } from './credentials'
 import { asCollectionSlug, type MetaCredentials } from '../types'
 
 /**

@@ -1,6 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
-import { siteScopedDelete, siteScopedRead } from '../access/roles'
+import { access } from 'opscms-sdk'
 
 /**
  * Meta's approval of a notification template, for one site.
@@ -21,10 +21,10 @@ export const MetaApprovals: CollectionConfig = {
         hidden: true,
     },
     access: {
-        read: siteScopedRead(),
+        read: access.siteScopedRead(),
         create: () => false,
         update: () => false,
-        delete: siteScopedDelete(),
+        delete: access.siteScopedDelete(),
     },
     indexes: [{ fields: ['site', 'templateKey', 'contentHash'], unique: true }],
     fields: [
