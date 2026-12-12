@@ -11,8 +11,8 @@ import { ROLES } from './screens/shared'
 /** The file the platform installs (`dist/plugin.js`). */
 export default bundleFromPlugin(metaPlugin, {
     manifest: {
-        // Meta's Graph API and Threads' own API, and nothing else: the plugin calls no other address.
-        network: ['graph.facebook.com', 'graph.threads.net', 'graph.threads.com', 'www.facebook.com', 'threads.com'],
+        // Meta's Graph API and Threads' own API, and nothing else: the browser is sent to Meta's own sign-in pages, but the plugin calls no other address itself.
+        network: ['graph.facebook.com', 'graph.threads.com'],
         provides: {},
     },
     // Kept to ask the shop, when one is installed, for its currency and the products in a bundle.
