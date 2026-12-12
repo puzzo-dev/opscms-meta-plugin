@@ -1,9 +1,9 @@
+import '../support/installAtLoad'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
 import type { Payload } from 'payload'
 
-import { registerNotificationChannel } from '../../src/channels/registry'
 import { toE164Digits } from '../../src/channels/phone'
 import { metaWhatsAppChannel } from '../../src/channels/whatsapp'
 
@@ -13,18 +13,6 @@ const payload = { logger, find: async () => ({ docs: [], totalDocs: 0 }) } as un
 afterEach(() => {
     delete process.env.META_PHONE_NUMBER_ID
     delete process.env.META_ACCESS_TOKEN
-})
-
-describe('registering with the host', () => {
-    it('puts the provider where the host looks for it, and replaces it when registered again', () => {
-        const key = Symbol.for('opscms.notificationChannelProviders')
-        const holder = globalThis as unknown as Record<symbol, Map<string, unknown> | undefined>
-        holder[key]?.clear()
-        registerNotificationChannel(metaWhatsAppChannel)
-        registerNotificationChannel(metaWhatsAppChannel)
-        assert.equal(holder[key]?.size, 1)
-        assert.equal(holder[key]?.get('meta-whatsapp'), metaWhatsAppChannel)
-    })
 })
 
 describe('configuration', () => {

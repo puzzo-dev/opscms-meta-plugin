@@ -1,16 +1,28 @@
+import '../support/installAtLoad'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
 import type { Payload, PayloadRequest } from 'payload'
 
 import { syncCatalogCollection, syncCatalogDoc } from '../../src/sync/catalogSync.js'
+import { shopOffers } from '../support/shopStub'
 
 const realFetch = globalThis.fetch
 let calls: Array<{ method: string; path: string; params: Record<string, string> }> = []
 let sets: Array<{ id: string; retailer_id?: string; name?: string }> = []
 let refuseSets = ''
 
+const variants: Record<string, Array<number | string>> = { v350: [13], v250: [11, 12] }
 beforeEach(() => {
+    bundleReads.length = 0
+    // The shop answers which products a variant holds. A bundle that is not there, or a variant that is not in it, has none.
+    shopOffers({
+        'commerce.shopCurrency': async () => 'NGN',
+        'commerce.bundleContents': async (_payload, bundleId, variantId, req) => {
+            bundleReads.push(req)
+            return String(bundleId) === '7' ? (variants[String(variantId)] ?? []) : []
+        },
+    })
     calls = []
     // One set made by hand, as in Commerce Manager: no reference of ours.
     sets = [{ id: 'hand', name: 'Berry Blast - Alcoholic - 250ml' }]
@@ -45,13 +57,9 @@ let websiteUrl = 'https://shop.example'
 const warned: string[] = []
 const payload = {
     logger: { info() {}, warn: (message: string) => void warned.push(message), error() {} },
-    find: async ({ collection, req }: { collection: string; req?: unknown }) => {
+    find: async ({ collection }: { collection: string }) => {
         if (collection === 'meta-config') return { docs: [config] }
         if (collection === 'sites') return { docs: [{ id: 1, siteIdentity: { websiteUrl } }] }
-        if (collection === 'product-bundles') {
-            bundleReads.push(req)
-            return { docs: [{ id: 7, variants: [{ id: 'v350', products: [{ product: 13 }] }, { id: 'v250', products: [{ product: 11 }, { product: { id: 12 } }] }] }] }
-        }
         return { docs: [{ ...item }, { id: 11, site: 1, title: 'Can', price: 1, category: { slug: 'berry-cherry' } }], hasNextPage: false }
     },
 } as unknown as Payload
