@@ -1,29 +1,29 @@
+import '../support/installAtLoad'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
-import { APIError } from 'payload'
+import { rememberHost } from 'opscms-sdk'
 import type { Payload, PayloadRequest } from 'payload'
 
 import { createMetaLoginEndpoints } from '../../src/endpoints/metaLogin'
-import { setMetaAppProvider } from '../../src/utils/metaCrypto'
+import { platformApps, resetFakePlatform, sessionsStarted } from '../support/fakePlatform'
 import type { Endpoint } from 'payload'
 import { fetchLoginProfile, exchangeLoginCode } from '../../src/login/facebook'
 import { resolveLoginUser } from '../../src/login/resolveUser'
 import { clearedStateCookie, newState, readCookie, STATE_COOKIE, stateCookie, statesMatch } from '../../src/login/state'
 
 /**
- * Signing in to the platform with Facebook. Facebook's answers are faked; Payload's own session code is the real one.
+ * Signing in to the platform with Facebook. Facebook's answers are faked, and so is the platform's session service: the platform makes the session (and refuses a suspended account,
+ * the platform owner and an account with two-factor sign-in), and its own tests hold that. Here the plugin is held to asking for one, and to what it does with the answer.
  */
 
 type User = Record<string, unknown> & { id: number; email: string }
 
 const users: User[] = []
 const writes: Array<{ id: number; data: Record<string, unknown> }> = []
-const sessionWrites: Array<Record<string, unknown>> = []
 const logs: string[] = []
 let rateAllowed = true
-let beforeLoginRefuses = false
-const afterLoginSeen: string[] = []
+let sessionRefusal: { status: number; message: string } | null = null
 
 const matches = (user: User, where: Record<string, { equals: unknown }>): boolean =>
     Object.entries(where).every(([field, condition]) => user[field] === condition.equals)
@@ -37,23 +37,6 @@ const fakePayload = (): Payload =>
         update: async ({ id, data }: { id: number; data: Record<string, unknown> }) => {
             writes.push({ id, data })
             Object.assign(users.find((u) => u.id === id) as User, data)
-        },
-        db: { updateOne: async ({ data }: { data: Record<string, unknown> }) => void sessionWrites.push(JSON.parse(JSON.stringify(data))) },
-        collections: {
-            users: {
-                config: {
-                    slug: 'users',
-                    fields: [{ name: 'email', type: 'email' }, { name: 'role', type: 'text', saveToJWT: true }],
-                    auth: { useSessions: true, tokenExpiration: 1800, cookies: { secure: false, sameSite: 'Lax' } },
-                    hooks: {
-                        beforeLogin: [({ user }: { user: User }) => {
-                            if (beforeLoginRefuses) throw new APIError('This account has been suspended. Contact the platform administrator.', 403, undefined, true)
-                            void user
-                        }],
-                        afterLogin: [({ user }: { user: User }) => void afterLoginSeen.push(user.email)],
-                    },
-                },
-            },
         },
     }) as unknown as Payload
 
@@ -77,13 +60,22 @@ const calls: string[] = []
 beforeEach(() => {
     users.length = 0
     writes.length = 0
-    sessionWrites.length = 0
     logs.length = 0
-    afterLoginSeen.length = 0
     calls.length = 0
     rateAllowed = true
-    beforeLoginRefuses = false
-    setMetaAppProvider(() => ({ appId: '111', appSecret: 'app-secret' }))
+    sessionRefusal = null
+    resetFakePlatform()
+    platformApps.meta = { appId: '111', appSecret: 'app-secret' }
+    // The platform's session service: it starts a session, or refuses with its status and message (a suspended account, for one).
+    rememberHost({
+        auth: {
+            startSession: async (_req, collection, user, options) => {
+                if (sessionRefusal) throw Object.assign(new Error(sessionRefusal.message), { status: sessionRefusal.status })
+                sessionsStarted.push({ collection, user, options })
+                return { token: `token-${user.id}`, cookie: `payload-token=token-${user.id}; Path=/; HttpOnly${options?.secure ? '; Secure' : ''}` }
+            },
+        },
+    })
     process.env.PAYLOAD_PUBLIC_SERVER_URL = 'https://cms.example.test'
     facebook = (url) => {
         if (url.includes('/oauth/access_token')) return respond({ access_token: 'user-token' })
@@ -219,7 +211,7 @@ describe('accounts that never sign in through Facebook', () => {
 describe('starting a sign-in', () => {
     it('says whether Meta is set up here', async () => {
         assert.deepEqual(await (await endpoints().status.handler(reqFor('https://cms.example.test/api/meta-login/status'))).json(), { enabled: true })
-        setMetaAppProvider(() => ({ appId: '111' })) // no secret
+        platformApps.meta = { appId: '111' } // no secret
         assert.deepEqual(await (await endpoints().status.handler(reqFor('https://cms.example.test/api/meta-login/status'))).json(), { enabled: false })
     })
 
@@ -236,10 +228,20 @@ describe('starting a sign-in', () => {
     })
 
     it('goes back to the login page when Meta is not set up, and is throttled', async () => {
-        setMetaAppProvider(() => ({ appSecret: 'app-secret' })) // no id
+        platformApps.meta = { appSecret: 'app-secret' } // no id
         const off = await endpoints().start.handler(reqFor('https://cms.example.test/api/meta-login/start'))
         assert.equal(off.headers.get('location'), 'https://cms.example.test/admin/login?fb_error=not_configured')
-        setMetaAppProvider(() => ({ appId: '111', appSecret: 'app-secret' }))
+        platformApps.meta = { appId: '111', appSecret: 'app-secret' }
+    // The platform's session service: it starts a session, or refuses with its status and message (a suspended account, for one).
+    rememberHost({
+        auth: {
+            startSession: async (_req, collection, user, options) => {
+                if (sessionRefusal) throw Object.assign(new Error(sessionRefusal.message), { status: sessionRefusal.status })
+                sessionsStarted.push({ collection, user, options })
+                return { token: `token-${user.id}`, cookie: `payload-token=token-${user.id}; Path=/; HttpOnly${options?.secure ? '; Secure' : ''}` }
+            },
+        },
+    })
         rateAllowed = false
         assert.equal((await endpoints().start.handler(reqFor('https://cms.example.test/api/meta-login/start'))).status, 429)
     })
@@ -257,21 +259,9 @@ describe('finishing a sign-in', () => {
         assert.equal(response.status, 302)
         assert.equal(to(response), 'https://cms.example.test/admin')
         const cookies = cookiesOf(response)
-        const token = cookies.find((c) => c.startsWith('payload-token='))
-        assert.ok(token, 'the platform\'s own token cookie is set')
-        assert.match(token as string, /HttpOnly/)
-        assert.match(token as string, /Secure/, 'secure on an https server')
+        assert.ok(cookies.includes('payload-token=token-7; Path=/; HttpOnly; Secure'), 'the platform\'s own token cookie is handed on as it was given, secure on an https server')
         assert.ok(cookies.some((c) => c.startsWith(`${STATE_COOKIE}=;`)), 'the one-time cookie is cleared')
-
-        const claims = JSON.parse(Buffer.from((token as string).split('=')[1].split(';')[0].split('.')[1], 'base64url').toString())
-        assert.equal(claims.id, 7)
-        assert.equal(claims.collection, 'users')
-        assert.equal(claims.email, 'ada@example.test')
-        assert.equal(claims.role, 'admin')
-        assert.ok(claims.sid, 'tied to a session')
-        const stored = sessionWrites[0].sessions as Array<{ id: string }>
-        assert.equal(stored[stored.length - 1].id, claims.sid, 'the session the token names is the one that was stored')
-        assert.deepEqual(afterLoginSeen, ['ada@example.test'], 'the platform\'s own after-login hook ran')
+        assert.deepEqual(sessionsStarted, [{ collection: 'users', user: users[0], options: { secure: true } }], 'one session was asked for, for the account with the same email')
         assert.equal(users[0].facebookId, 'fb-1', 'the accounts are joined')
     })
 
@@ -295,16 +285,16 @@ describe('finishing a sign-in', () => {
         facebook = (url) => (url.includes('/me?') ? respond({ id: 'fb-1', email: 'ada@example.test' }) : respond({ access_token: 't' }))
         users.push({ id: 8, email: 'ada@example.test', suspended: true })
         assert.equal(to(await finishWith(callbackUrl(), withCookie)), 'https://cms.example.test/admin/login?fb_error=suspended')
-        assert.equal(sessionWrites.length, 0, 'no session was created for any of these')
+        assert.equal(sessionsStarted.length, 0, 'no session was asked for any of these')
     })
 
-    it('honours the platform\'s own sign-in refusal (a suspended account), and creates no usable cookie', async () => {
+    it('hands on the platform\'s own sign-in refusal (a suspended account), and creates no usable cookie', async () => {
         users.push({ id: 9, email: 'ada@example.test', role: 'admin' })
-        beforeLoginRefuses = true
+        sessionRefusal = { status: 403, message: 'This account has been suspended. Contact the platform administrator.' }
         const response = await finishWith(callbackUrl(), withCookie)
         assert.equal(to(response), 'https://cms.example.test/admin/login?fb_error=suspended')
         assert.ok(!cookiesOf(response).some((c) => c.startsWith('payload-token=')))
-        assert.equal(sessionWrites.length, 0)
+        assert.equal(sessionsStarted.length, 0)
     })
 
     it('says "failed" when Facebook rejects the code, and never reflects what the request said', async () => {
