@@ -1,10 +1,11 @@
+import '../support/installAtLoad'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
 import { metaConversionEventHandler } from '../../src/actions/metaActions.js'
 import { contactFromContext, hashContact, isFilledIn } from '../../src/sync/leadContact.js'
-import { setShopCurrencyProvider } from '../../src/sync/shopCurrency.js'
+import { shopOffers } from '../support/shopStub'
 
 /**
  * A Lead sent from the server with no one to match it to showed "0.0/10" in Events Manager. These tests hold the rule that fixes it: whatever a "Trigger Meta Conversion
@@ -105,7 +106,7 @@ describe('the workflow step', () => {
     })
 
     it('sends a value in the order\'s currency, else the shop\'s, without the step being told', async () => {
-        setShopCurrencyProvider(async (_payload, siteId) => (siteId === 7 ? 'GHS' : 'NGN'))
+        shopOffers({ 'commerce.shopCurrency': async (_payload, siteId) => (siteId === 7 ? 'GHS' : 'NGN') })
         const send = async (context: Record<string, unknown>, step: Record<string, unknown> = {}): Promise<unknown> => {
             sent = []
             await metaConversionEventHandler({ payload, workflowContext: { siteSlug: 'avril-beetails', workflowSiteId: 7, ...context }, step: { event_name: 'Purchase', value: '40', ...step } })
@@ -116,8 +117,8 @@ describe('the workflow step', () => {
         assert.equal(await send({ doc: { id: 1 } }), 'GHS', 'else the shop\'s')
         assert.equal(await send({ doc: { id: 1 } }, { currency: '{{doc.nothing}}' }), 'GHS', 'an unfilled {{name}} is not a currency')
         assert.equal(await send({ doc: { id: 1, currency: 'USD' } }, { currency: 'eur' }), 'EUR', 'what the step names comes first')
-        setShopCurrencyProvider(undefined)
-        assert.equal(await send({ doc: { id: 1 } }), 'NGN', 'a host that cannot say')
+        shopOffers({})
+        assert.equal(await send({ doc: { id: 1 } }), 'NGN', 'no shop installed')
     })
 
     it('uses what the step names when the workflow has it, and the form when it names something the workflow does not have', async () => {
