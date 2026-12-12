@@ -73,3 +73,18 @@ describe('the Meta plugin as a bundle', () => {
         for (const action of bundle.actions ?? []) assert.deepEqual(action.roles, ['super-admin', 'admin', 'editor'], action.id)
     })
 })
+
+describe('the connections made in the browser', () => {
+    it('are all marked, so the platform finishes each only in the browser that started it', async () => {
+        const result = await made()
+        const flows = (result.endpoints ?? []).flatMap((endpoint) => {
+            const flow = (endpoint.custom as { opscms?: { connectFlow?: { role: string; callback?: string } } } | undefined)?.opscms?.connectFlow
+            return flow ? [{ path: endpoint.path, ...flow }] : []
+        })
+        const paths = (result.endpoints ?? []).map((endpoint) => endpoint.path)
+        // Every address that starts or ends a connection to Meta or Threads is marked. (The sign-in with Facebook keeps a state cookie of its own.)
+        for (const path of paths) if (/-oauth\/(start|callback)$/.test(path) || path === '/meta-fbe/start') assert.ok(flows.some((flow) => flow.path === path), `${path} is not marked`)
+        // A start names a return address the plugin really has.
+        for (const flow of flows.filter((one) => one.role === 'start')) assert.ok(paths.includes(flow.callback!), `${flow.path} returns to ${flow.callback}`)
+    })
+})

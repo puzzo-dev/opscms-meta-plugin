@@ -1,4 +1,4 @@
-import { definePlugin, platform } from 'opscms-sdk'
+import { connectFlow, definePlugin, platform } from 'opscms-sdk'
 import type { NotificationChannelProvider } from 'opscms-sdk'
 
 import { attachCommerceCatalogSync } from './catalogHooks'
@@ -44,12 +44,13 @@ export const metaPlugin = definePlugin({
     collections: [MetaConfig, MetaApprovals].map(withMetaRules),
     endpoints: [
         metaCatalogFeedEndpoint,
-        metaOAuthStartEndpoint,
-        metaOAuthCallbackEndpoint,
-        metaFbeStartEndpoint,
+        // Each connection made in the browser is finished only in the browser that started it (the platform keeps the cookie). "Set up with Meta" returns to the same address as the login.
+        connectFlow(metaOAuthStartEndpoint, { role: 'start', callback: '/meta-oauth/callback' }),
+        connectFlow(metaFbeStartEndpoint, { role: 'start', callback: '/meta-oauth/callback' }),
+        connectFlow(metaOAuthCallbackEndpoint, { role: 'callback', collection: 'meta-config', errorParam: 'meta_oauth_error' }),
         metaFbeManageEndpoint,
-        threadsOAuthStartEndpoint,
-        threadsOAuthCallbackEndpoint,
+        connectFlow(threadsOAuthStartEndpoint, { role: 'start', callback: '/threads-oauth/callback' }),
+        connectFlow(threadsOAuthCallbackEndpoint, { role: 'callback', collection: 'meta-config', errorParam: 'threads_oauth_error' }),
         ...createMetaWebhookEndpoints(platformHost()),
         ...createMetaLoginEndpoints(platformHost()),
         createMetaPixelEventsEndpoint(platformHost()),
