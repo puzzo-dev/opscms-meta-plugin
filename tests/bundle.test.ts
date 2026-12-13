@@ -1,5 +1,6 @@
 import './support/installAtLoad'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
 import type { CollectionConfig, Field } from 'payload'
@@ -24,6 +25,12 @@ const widgetsOf = (fields: Field[]): Array<Record<string, any>> =>
 const made = async () => (await bundle.plugin({ capabilities: { provide: () => {}, provideForAnySite: () => {} } } as never))({ collections: [workflows, users] } as never)
 
 describe('the Meta plugin as a bundle', () => {
+    it('says the version its package has, so the platform will load it', () => {
+        // The platform refuses a plugin whose manifest and package disagree (1.0.1 was published that way).
+        const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+        assert.equal(metaManifest.version, pkg.version)
+    })
+
     it('registers every screen and action its fields name', async () => {
         const result = await made()
         const screens = new Set((bundle.screens ?? []).map((screen) => screen.id))

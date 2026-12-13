@@ -1,6 +1,6 @@
 {
   "name": "opscms-meta-plugin",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Meta for an OpsCMS platform: connects a site to its Facebook Page, Instagram, Pixel and Conversions API, Commerce catalogue, WhatsApp Business and Threads.",
   "files": [
     "dist",

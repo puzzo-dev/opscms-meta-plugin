@@ -13,6 +13,14 @@ export const metaManifest = definePluginManifest({
     legacyKeys: ['opscms-meta-plugin'],
     releases: [
         {
+            version: '1.0.2',
+            date: '2026-12-13',
+            notes: [
+                '"Continue with Facebook" on the sign-in page is a Facebook-blue button again (a link the platform draws as a button, SDK 0.2.1). On a platform that does not draw it so, it is the plain link.',
+                'Version 1.0.1 was published with a manifest that still said 1.0.0, so the platform could not load it. Use 1.0.2.',
+            ],
+        },
+        {
             version: '1.0.0',
             date: '2026-12-12',
             notes: [

@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.0.1
+## 1.0.2
+
+- **Use this instead of 1.0.1.** 1.0.1 was published with the plugin's own manifest still saying 1.0.0, so the platform refused to load it. 1.0.2 is the same change with the manifest right.
+- **"Continue with Facebook" is a Facebook-blue button again** (a link the platform draws as a button, SDK 0.2.1). On an older platform it is the plain link.
+
+## 1.0.1 (withdrawn: its manifest said 1.0.0)
 
 - **"Continue with Facebook" on the sign-in page is a Facebook-blue button again.** The 1.0.0 screen drew it as a plain link. It needs a platform that draws a link as a button (SDK 0.2.1); on an older platform it is the plain link.
 
