@@ -24,6 +24,7 @@ export const loginScreen: ScreenFn = async (context) => {
     const code = context.query?.fb_error
     const blocks: Block[] = []
     if (code) blocks.push({ type: 'alert', tone: 'error', text: MESSAGES[code] ?? MESSAGES.failed })
-    if (getMetaAppCredentials()) blocks.push({ type: 'link', label: 'Continue with Facebook', href: '/api/meta-login/start' })
+    // Facebook's blue, as the button was before the plugin was drawn by the platform. A platform that does not know `appearance` draws a plain link.
+    if (getMetaAppCredentials()) blocks.push({ type: 'link', label: 'Continue with Facebook', href: '/api/meta-login/start', appearance: 'button', accent: '#1877f2' })
     return drawn(blocks)
 }

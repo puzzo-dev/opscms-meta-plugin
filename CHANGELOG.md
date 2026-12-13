@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- **"Continue with Facebook" on the sign-in page is a Facebook-blue button again.** The 1.0.0 screen drew it as a plain link. It needs a platform that draws a link as a button (SDK 0.2.1); on an older platform it is the plain link.
+
 ## 1.0.0
 
 - **The plugin is installed from the Plugins page.** It is no longer part of the platform, so an update does not need a deploy. It needs a platform that installs plugin bundles (opscms-sdk 0.2.0).

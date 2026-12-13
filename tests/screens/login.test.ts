@@ -15,7 +15,7 @@ describe('the sign-in page\'s Facebook button', () => {
 
     it('leads to the start of the Facebook sign-in when the platform has one', async () => {
         platformApps.meta = { appId: '1', appSecret: 's' }
-        assert.deepEqual(await blocksOf(), [{ type: 'link', label: 'Continue with Facebook', href: '/api/meta-login/start' }])
+        assert.deepEqual(await blocksOf(), [{ type: 'link', label: 'Continue with Facebook', href: '/api/meta-login/start', appearance: 'button', accent: '#1877f2' }])
     })
 
     it('says in words why a Facebook sign-in did not work, whatever the address carries', async () => {
